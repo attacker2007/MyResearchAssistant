@@ -1,0 +1,43 @@
+## Visual Studio / .NET build outputs
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+.vs/
+.vscode/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.dbmdl
+*.jsproj.user
+*.pidb
+*.booproj.user
+
+## WinUI / Windows App SDK Generated Files
+AppPackages/
+BundleArtifacts/
+Package.StoreAssociation.xml
+_pkginfo.txt
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+*.cer
+*.pfx
+
+## Local user data / cache
+*.sqlite
+*.sqlite3
+*.db
+local_settings.json
+appsettings.local.json
+credentials.json
+scratch/
+
+## OS Files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

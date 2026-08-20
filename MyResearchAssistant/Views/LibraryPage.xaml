@@ -1,0 +1,199 @@
+<Page
+    x:Class="MyResearchAssistant.Views.LibraryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <!-- Top-Level Multi-Tab Document Workspace (Zotero & Browser Style) -->
+    <TabView x:Name="LibraryTabView" 
+             AddTabButtonClick="LibraryTabView_AddTabButtonClick" 
+             TabCloseRequested="LibraryTabView_TabCloseRequested"
+             IsAddTabButtonVisible="True">
+        <TabView.TabItems>
+            
+            <!-- Default Persistent Tab: Full Library View -->
+            <TabViewItem Header="📚 Library &amp; Overview" IsClosable="False">
+                <Grid Padding="20,12,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Header Bar -->
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="Research Library" Style="{StaticResource TitleTextBlockStyle}" FontWeight="Bold"/>
+                            <TextBlock x:Name="HeaderSubtitleText" Text="Manage, inspect, edit, and read your documents &amp; papers" 
+                                       Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontSize="12" Margin="0,2,0,0"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="ImportDocButton" Style="{StaticResource AccentButtonStyle}" Click="ImportPdfButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8B5;" FontSize="13"/>
+                                    <TextBlock Text="Import Document"/>
+                                </StackPanel>
+                            </Button>
+                            
+                            <Button x:Name="SyncButton" Click="SyncButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon x:Name="SyncIcon" Glyph="&#xE895;" FontSize="13"/>
+                                    <TextBlock Text="Sync Zotero"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Click="OpenWebUrlDialog_Click" ToolTipService.ToolTip="Open Web Page or URL in Tab">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE774;" FontSize="13"/>
+                                    <TextBlock Text="Open Web Tab"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Live Sync Progress Banner Card -->
+                    <Border x:Name="SyncBanner" Grid.Row="1" Visibility="Collapsed"
+                            Background="{ThemeResource LayerFillColorDefaultBrush}" 
+                            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" 
+                            BorderThickness="1" CornerRadius="8" Padding="14,10,14,10" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ProgressRing x:Name="SyncProgressRing" IsActive="True" Width="20" Height="20" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SyncStatusTitle" Text="Synchronizing Zotero Research Library..." FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBlock x:Name="SyncStatusDetail" Text="Scanning database..." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SyncTimerText" Text="0.0s" Grid.Column="2" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                            <ProgressBar x:Name="SyncProgressBar" Grid.Row="1" Maximum="100" Value="0" Height="4" Margin="0,8,0,2" CornerRadius="2"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Filter & Search Controls -->
+                    <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" 
+                            CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                        <StackPanel Spacing="10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="190" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="80" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="SearchBox" PlaceholderText="Search title, author, category, abstract..." TextChanged="FilterControls_Changed" Grid.Column="0" Margin="0,0,10,0"/>
+                                <ComboBox x:Name="CategoryFilterComboBox" Header="Category / Collection" Width="180" SelectionChanged="FilterControls_Changed" Grid.Column="1" Margin="0,0,10,0"/>
+                                <Button x:Name="ChatWithCollectionButton" Click="ChatWithCollection_Click" Content="💬 Chat Scope" ToolTipService.ToolTip="Chat with this specific Collection" Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Bottom" Padding="10,6,10,6" CornerRadius="4"/>
+                                <TextBox x:Name="FromYearBox" Header="From" PlaceholderText="2020" TextChanged="FilterControls_Changed" Grid.Column="3" Margin="0,0,8,0"/>
+                                <TextBox x:Name="ToYearBox" Header="To" PlaceholderText="2026" TextChanged="FilterControls_Changed" Grid.Column="4"/>
+                            </Grid>
+                            
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="16" Grid.Column="0" VerticalAlignment="Center">
+                                    <CheckBox x:Name="HideDuplicatesCheckBox" Content="Hide Duplicates" Checked="FilterControls_Changed" Unchecked="FilterControls_Changed"/>
+                                    <CheckBox x:Name="HideUnknownCheckBox" Content="Hide Unknown (No Author/Year)" Checked="FilterControls_Changed" Unchecked="FilterControls_Changed"/>
+                                    <CheckBox x:Name="PdfOnlyCheckBox" Content="Has PDF Only" Checked="FilterControls_Changed" Unchecked="FilterControls_Changed"/>
+                                </StackPanel>
+                                <TextBlock x:Name="PaperCountText" Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontSize="12"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Master Paper List -->
+                    <ListView x:Name="LibraryList" Grid.Row="3" ItemsSource="{x:Bind Papers}"
+                              SelectionMode="Single" SelectionChanged="LibraryList_SelectionChanged"
+                              DoubleTapped="LibraryList_DoubleTapped"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              ScrollViewer.VerticalScrollMode="Enabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0,2,0,2"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                                        BorderThickness="1" CornerRadius="8" Padding="14,10,14,10" Margin="0,2,0,2">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Spacing="4">
+                                            <!-- Title & Badges -->
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="13" TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center"/>
+                                                <Border Background="{ThemeResource SystemFillColorCautionBrush}" CornerRadius="4" Padding="6,2,6,2" Visibility="{Binding IsCustom}" VerticalAlignment="Center">
+                                                    <TextBlock Text="Custom" FontSize="10" Foreground="Black" FontWeight="Bold"/>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <!-- Author & Publication -->
+                                            <TextBlock Text="{Binding Author}" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                            
+                                            <!-- Category & Metadata Tags -->
+                                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="4" Padding="6,2,6,2">
+                                                    <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                                </Border>
+                                                <Border Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" CornerRadius="4" Padding="6,2,6,2">
+                                                    <TextBlock Text="{Binding Year}" FontSize="10"/>
+                                                </Border>
+                                                <Border Background="{ThemeResource AccentFillColorTertiaryBrush}" CornerRadius="4" Padding="6,2,6,2" Visibility="{Binding HasPdf}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="3">
+                                                        <FontIcon Glyph="&#xE8A5;" FontSize="9" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                                        <TextBlock Text="PDF" FontSize="10" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- Actions (Open Tab, Add to Project, BibTeX, Edit) -->
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0">
+                                            <Button Content="📄 Open Tab" Click="OpenPaperInTab_Click" Tag="{Binding}" 
+                                                    Style="{StaticResource AccentButtonStyle}" FontSize="11" Padding="10,5,10,5" CornerRadius="6"/>
+                                            <Button Content="➕ Project" Click="AddToProject_Click" Tag="{Binding}" 
+                                                    FontSize="11" Padding="8,5,8,5" CornerRadius="6" ToolTipService.ToolTip="Add to Research Project"/>
+                                            <Button Content="📋 BibTeX" Click="CopyBibTex_Click" Tag="{Binding}" 
+                                                    FontSize="11" Padding="8,5,8,5" CornerRadius="6"/>
+                                            <Button Content="✏️ Edit" Click="EditPaper_Click" Tag="{Binding}" 
+                                                    FontSize="11" Padding="8,5,8,5" CornerRadius="6"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </TabViewItem>
+
+        </TabView.TabItems>
+    </TabView>
+</Page>

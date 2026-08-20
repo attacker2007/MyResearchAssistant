@@ -1,0 +1,1069 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Navigation;
+using MyResearchAssistant.Models;
+using MyResearchAssistant.Services;
+
+namespace MyResearchAssistant.Views
+{
+    public sealed partial class ChatPage : Page
+    {
+        private readonly ILLMProvider _llmProvider;
+        private readonly IRagPipelineService _ragService;
+        private readonly IChatHistoryService _chatHistoryService;
+        private readonly IZoteroSyncService _zoteroSyncService;
+        private readonly ICustomPaperService _customPaperService;
+        private readonly IProjectService _projectService;
+        private readonly IZoteroApiService _zoteroApiService;
+
+        private ChatSession? _activeSession;
+        private bool _isInspectorVisible = false;
+        private bool _isInitializingScope = false;
+
+        private ChatScopeType _currentScopeType = ChatScopeType.AllLibrary;
+        private string? _currentScopeId;
+        private string? _currentScopeName;
+        private HashSet<string>? _currentScopeDocIds;
+        private string _selectedModelFlavor = "Deep";
+
+        public ObservableCollection<ChatSession> Sessions { get; } = new ObservableCollection<ChatSession>();
+        public ObservableCollection<ChatMessageModel> Messages { get; } = new ObservableCollection<ChatMessageModel>();
+        public ObservableCollection<PaperModel> CitedSources { get; } = new ObservableCollection<PaperModel>();
+
+        public ChatPage()
+        {
+            this.InitializeComponent();
+            this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+
+            var services = (Application.Current as App)!.Host.Services;
+            _llmProvider = services.GetRequiredService<ILLMProvider>();
+            _ragService = services.GetRequiredService<IRagPipelineService>();
+            _chatHistoryService = services.GetRequiredService<IChatHistoryService>();
+            _zoteroSyncService = services.GetRequiredService<IZoteroSyncService>();
+            _customPaperService = services.GetRequiredService<ICustomPaperService>();
+            _projectService = services.GetRequiredService<IProjectService>();
+            _zoteroApiService = services.GetRequiredService<IZoteroApiService>();
+
+            CitedSourcesListView.ItemsSource = CitedSources;
+
+            // Wire citation click handler from MarkdownHelper
+            MarkdownHelper.CitationClicked += async (citation) =>
+            {
+                await LoadDocumentForCitationAsync(citation);
+            };
+
+            // Start with inspector collapsed for clean view
+            PdfViewerColumn.Width = new GridLength(0);
+            ToggleInspectorText.Text = "Show Inspector";
+            _isInspectorVisible = false;
+
+            this.Loaded += ChatPage_Loaded;
+        }
+
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+
+            if (e.Parameter is ChatScopeNavigationArgs scopeArgs)
+            {
+                await PopulateScopeComboBoxAsync();
+
+                if (!string.IsNullOrWhiteSpace(scopeArgs.SessionId))
+                {
+                    await LoadSessionsAsync();
+                    var matchSession = Sessions.FirstOrDefault(s => s.Id == scopeArgs.SessionId);
+                    if (matchSession != null)
+                    {
+                        SessionsListView.SelectedItem = matchSession;
+                    }
+                }
+
+                ApplyNavigationScope(scopeArgs);
+            }
+        }
+
+        private async void ChatPage_Loaded(object sender, RoutedEventArgs e)
+        {
+            var settings = AppSettingsService.LoadSettings();
+            _selectedModelFlavor = !string.IsNullOrWhiteSpace(settings.DefaultModelFlavor) ? settings.DefaultModelFlavor : "Deep";
+            UpdateModelFlavorUI();
+
+            await LoadSessionsAsync();
+            await PopulateScopeComboBoxAsync();
+        }
+
+        private void DeepFlavorButton_Click(object sender, RoutedEventArgs e)
+        {
+            _selectedModelFlavor = "Deep";
+            UpdateModelFlavorUI();
+        }
+
+        private void LightFlavorButton_Click(object sender, RoutedEventArgs e)
+        {
+            _selectedModelFlavor = "Light";
+            UpdateModelFlavorUI();
+        }
+
+        private void UpdateModelFlavorUI()
+        {
+            var isDeep = _selectedModelFlavor.Equals("Deep", StringComparison.OrdinalIgnoreCase);
+
+            DeepFlavorButton.Style = isDeep
+                ? (Style)Application.Current.Resources["AccentButtonStyle"]
+                : (Style)Application.Current.Resources["DefaultButtonStyle"];
+
+            LightFlavorButton.Style = !isDeep
+                ? (Style)Application.Current.Resources["AccentButtonStyle"]
+                : (Style)Application.Current.Resources["DefaultButtonStyle"];
+
+            if (_llmProvider is AiProviderManager aiManager)
+            {
+                var summary = aiManager.GetActiveModelSummary(_selectedModelFlavor);
+                ActiveModelBadgeText.Text = $"Active ({_selectedModelFlavor}): {summary}";
+            }
+            else
+            {
+                ActiveModelBadgeText.Text = $"Active Tier: {_selectedModelFlavor}";
+            }
+        }
+
+        private async Task LoadSessionsAsync()
+        {
+            var sessions = await _chatHistoryService.GetSessionsAsync();
+            Sessions.Clear();
+            foreach (var s in sessions)
+            {
+                Sessions.Add(s);
+            }
+
+            if (Sessions.Count > 0 && SessionsListView.SelectedItem == null)
+            {
+                SessionsListView.SelectedIndex = 0;
+            }
+            else if (Sessions.Count == 0)
+            {
+                await CreateNewSessionAsync();
+            }
+        }
+
+        private async Task CreateNewSessionAsync()
+        {
+            var title = _currentScopeType switch
+            {
+                ChatScopeType.Collection => $"Chat: {_currentScopeName}",
+                ChatScopeType.Project => $"Chat: {_currentScopeName}",
+                ChatScopeType.Document => $"Chat: {_currentScopeName}",
+                _ => "New Research Chat"
+            };
+
+            var newSession = await _chatHistoryService.CreateSessionAsync(title);
+            Sessions.Insert(0, newSession);
+            SessionsListView.SelectedIndex = 0;
+
+            if (_currentScopeType == ChatScopeType.Project && !string.IsNullOrWhiteSpace(_currentScopeId))
+            {
+                await _projectService.AddChatSessionToProjectAsync(_currentScopeId, newSession.Id);
+            }
+        }
+
+        private async void NewChatButton_Click(object sender, RoutedEventArgs e)
+        {
+            await CreateNewSessionAsync();
+        }
+
+        private async void SessionsListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SessionsListView.SelectedItem is ChatSession session)
+            {
+                _activeSession = session;
+                ActiveSessionTitle.Text = session.Title;
+                await LoadMessagesForActiveSessionAsync();
+            }
+        }
+
+        private async Task LoadMessagesForActiveSessionAsync()
+        {
+            if (_activeSession == null) return;
+            var msgs = await _chatHistoryService.GetMessagesAsync(_activeSession.Id);
+            Messages.Clear();
+            foreach (var m in msgs)
+            {
+                Messages.Add(m);
+            }
+        }
+
+        private async void RenameSession_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string sessionId)
+            {
+                var session = Sessions.FirstOrDefault(s => s.Id == sessionId);
+                if (session == null) return;
+
+                var textBox = new TextBox { Text = session.Title, Width = 300 };
+                var dialog = new ContentDialog
+                {
+                    Title = "Rename Chat Session",
+                    Content = textBox,
+                    PrimaryButtonText = "Save",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = this.XamlRoot
+                };
+
+                var res = await dialog.ShowAsync();
+                if (res == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(textBox.Text))
+                {
+                    var newTitle = textBox.Text.Trim();
+                    session.Title = newTitle;
+                    await _chatHistoryService.UpdateSessionTitleAsync(sessionId, newTitle);
+                    if (_activeSession?.Id == sessionId)
+                    {
+                        ActiveSessionTitle.Text = newTitle;
+                    }
+                }
+            }
+        }
+
+        private async void DeleteSession_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string sessionId)
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = "Delete Chat Session?",
+                    Content = "This will permanently remove the conversation history.",
+                    PrimaryButtonText = "Delete",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = this.XamlRoot
+                };
+
+                var res = await dialog.ShowAsync();
+                if (res == ContentDialogResult.Primary)
+                {
+                    await _chatHistoryService.DeleteSessionAsync(sessionId);
+                    var session = Sessions.FirstOrDefault(s => s.Id == sessionId);
+                    if (session != null)
+                    {
+                        Sessions.Remove(session);
+                    }
+
+                    if (Sessions.Count > 0)
+                    {
+                        SessionsListView.SelectedIndex = 0;
+                    }
+                    else
+                    {
+                        await CreateNewSessionAsync();
+                    }
+                }
+            }
+        }
+
+        #region Scope Selection (Collection / Project / Library)
+
+        private async Task PopulateScopeComboBoxAsync()
+        {
+            _isInitializingScope = true;
+            ScopeComboBox.Items.Clear();
+
+            // 1. All Library Option
+            var allItem = new ComboBoxItem
+            {
+                Content = "🌐 Entire Library (All Papers)",
+                Tag = "ALL"
+            };
+            ScopeComboBox.Items.Add(allItem);
+
+            // 2. Zotero Collections & Subcollections
+            var allPapers = await _zoteroSyncService.GetPapersAsync();
+            var categories = allPapers
+                .Select(p => p.Category)
+                .Where(c => !string.IsNullOrWhiteSpace(c) && c != "General" && c != "RAG Citation")
+                .Distinct()
+                .OrderBy(c => c)
+                .ToList();
+
+            if (categories.Count > 0)
+            {
+                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── 📁 Zotero Collections ──", IsEnabled = false });
+                foreach (var cat in categories)
+                {
+                    var count = allPapers.Count(p => p.Category.Equals(cat, StringComparison.OrdinalIgnoreCase) || p.Category.StartsWith(cat + " >", StringComparison.OrdinalIgnoreCase));
+                    ScopeComboBox.Items.Add(new ComboBoxItem
+                    {
+                        Content = $"📁 {cat} ({count} papers)",
+                        Tag = $"COLL:{cat}"
+                    });
+                }
+            }
+
+            // 3. Projects
+            var projects = await _projectService.GetProjectsAsync();
+            if (projects.Count > 0)
+            {
+                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── 📂 Research Projects ──", IsEnabled = false });
+                foreach (var proj in projects)
+                {
+                    ScopeComboBox.Items.Add(new ComboBoxItem
+                    {
+                        Content = $"📂 {proj.Name} ({proj.ResourceCount} resources)",
+                        Tag = $"PROJ:{proj.Id}"
+                    });
+                }
+            }
+
+            if (ScopeComboBox.SelectedIndex < 0)
+            {
+                ScopeComboBox.SelectedIndex = 0;
+            }
+
+            _isInitializingScope = false;
+        }
+
+        private async void ScopeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isInitializingScope) return;
+            if (ScopeComboBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+            {
+                if (tag == "ALL")
+                {
+                    _currentScopeType = ChatScopeType.AllLibrary;
+                    _currentScopeId = null;
+                    _currentScopeName = "Entire Library";
+                    _currentScopeDocIds = null;
+
+                    var allPapers = await _zoteroSyncService.GetPapersAsync();
+                    ScopeBadgeText.Text = $"Scope: Entire Library ({allPapers.Count} papers)";
+                    ResetScopeButton.Visibility = Visibility.Collapsed;
+                }
+                else if (tag.StartsWith("COLL:"))
+                {
+                    var cat = tag.Substring("COLL:".Length);
+                    _currentScopeType = ChatScopeType.Collection;
+                    _currentScopeId = cat;
+                    _currentScopeName = cat;
+
+                    var allPapers = await _zoteroSyncService.GetPapersAsync();
+                    var matching = allPapers
+                        .Where(p => p.Category.Equals(cat, StringComparison.OrdinalIgnoreCase) || p.Category.StartsWith(cat + " >", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    _currentScopeDocIds = new HashSet<string>(matching.Select(p => p.ItemId));
+                    ScopeBadgeText.Text = $"Scope: 📁 {cat} ({_currentScopeDocIds.Count} papers)";
+                    ResetScopeButton.Visibility = Visibility.Visible;
+                }
+                else if (tag.StartsWith("PROJ:"))
+                {
+                    var projId = tag.Substring("PROJ:".Length);
+                    var proj = await _projectService.GetProjectByIdAsync(projId);
+                    _currentScopeType = ChatScopeType.Project;
+                    _currentScopeId = projId;
+                    _currentScopeName = proj?.Name ?? "Project";
+
+                    var resources = proj != null ? await _projectService.GetProjectResourcesAsync(projId) : new List<PaperModel>();
+                    _currentScopeDocIds = new HashSet<string>(resources.Select(p => p.ItemId));
+                    ScopeBadgeText.Text = $"Scope: 📂 {_currentScopeName} ({_currentScopeDocIds.Count} resources)";
+                    ResetScopeButton.Visibility = Visibility.Visible;
+                }
+            }
+        }
+
+        private void ApplyNavigationScope(ChatScopeNavigationArgs args)
+        {
+            _currentScopeType = args.ScopeType;
+            _currentScopeId = args.ScopeId;
+            _currentScopeName = args.ScopeName;
+            _currentScopeDocIds = args.ResourceDocIds;
+
+            string targetTag = args.ScopeType switch
+            {
+                ChatScopeType.Collection => $"COLL:{args.ScopeId}",
+                ChatScopeType.Project => $"PROJ:{args.ScopeId}",
+                _ => "ALL"
+            };
+
+            for (int i = 0; i < ScopeComboBox.Items.Count; i++)
+            {
+                if (ScopeComboBox.Items[i] is ComboBoxItem cbi && cbi.Tag?.ToString() == targetTag)
+                {
+                    ScopeComboBox.SelectedIndex = i;
+                    break;
+                }
+            }
+
+            if (args.ScopeType == ChatScopeType.Collection)
+            {
+                ScopeBadgeText.Text = $"Scope: 📁 {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} papers)";
+                ResetScopeButton.Visibility = Visibility.Visible;
+            }
+            else if (args.ScopeType == ChatScopeType.Project)
+            {
+                ScopeBadgeText.Text = $"Scope: 📂 {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} resources)";
+                ResetScopeButton.Visibility = Visibility.Visible;
+            }
+            else if (args.ScopeType == ChatScopeType.Document)
+            {
+                ScopeBadgeText.Text = $"Scope: 📄 {args.ScopeName}";
+                ResetScopeButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ScopeBadgeText.Text = "Scope: Entire Library (All Papers)";
+                ResetScopeButton.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void ResetScopeButton_Click(object sender, RoutedEventArgs e)
+        {
+            ScopeComboBox.SelectedIndex = 0;
+        }
+
+        #endregion
+
+        #region Messaging & RAG
+
+        private async void QueryBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter && !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+            {
+                e.Handled = true;
+                await SendMessageAsync();
+            }
+        }
+
+        private async void SendButton_Click(object sender, RoutedEventArgs e)
+        {
+            await SendMessageAsync();
+        }
+
+        private async Task SendMessageAsync()
+        {
+            var query = QueryBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(query) || _activeSession == null) return;
+
+            QueryBox.Text = string.Empty;
+
+            var selectedModeTag = (ChatModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "RAG";
+            var modeDisplay = selectedModeTag == "General" ? "General AI" : "Paper RAG";
+            var flavorDisplay = _selectedModelFlavor.Equals("Deep", StringComparison.OrdinalIgnoreCase) ? "🧠 Deep" : "⚡ Light";
+
+            var userMsg = new ChatMessageModel
+            {
+                SessionId = _activeSession.Id,
+                Role = "You",
+                Content = query,
+                Timestamp = DateTime.Now,
+                Mode = $"{modeDisplay} • {flavorDisplay}"
+            };
+            Messages.Add(userMsg);
+            await _chatHistoryService.AddMessageAsync(userMsg);
+
+            // Update session title if first message
+            if (_activeSession.Title == "New Research Chat" || _activeSession.Title.StartsWith("Default Research Chat"))
+            {
+                var newTitle = query.Length > 30 ? query.Substring(0, 30) + "..." : query;
+                _activeSession.Title = newTitle;
+                ActiveSessionTitle.Text = newTitle;
+                await _chatHistoryService.UpdateSessionTitleAsync(_activeSession.Id, newTitle);
+            }
+
+            var thinkingMsg = new ChatMessageModel
+            {
+                SessionId = _activeSession.Id,
+                Role = "Assistant",
+                IsThinking = true,
+                ThinkingStep = "Initializing query pipeline...",
+                Timestamp = DateTime.Now,
+                Mode = $"{modeDisplay} • {flavorDisplay}"
+            };
+            Messages.Add(thinkingMsg);
+
+            var stopwatch = Stopwatch.StartNew();
+            var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            liveTimer.Tick += (s, ev) =>
+            {
+                thinkingMsg.ElapsedSeconds = stopwatch.Elapsed.TotalSeconds;
+            };
+            liveTimer.Start();
+
+            try
+            {
+                string answer;
+                var citations = new List<string>();
+
+                Action<string> updateProgress = (statusMsg) =>
+                {
+                    this.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        thinkingMsg.ThinkingStep = statusMsg;
+                    });
+                };
+
+                if (selectedModeTag == "General")
+                {
+                    thinkingMsg.ThinkingStep = $"Connecting to AI model ({flavorDisplay})...";
+                    if (_llmProvider is AiProviderManager aiMgr)
+                    {
+                        answer = await aiMgr.GenerateTextAsync(query, "You are a helpful general-purpose AI assistant.", updateProgress, _selectedModelFlavor);
+                    }
+                    else
+                    {
+                        answer = await _llmProvider.GenerateTextAsync(query, "You are a helpful general-purpose AI assistant.", updateProgress);
+                    }
+                }
+                else
+                {
+                    thinkingMsg.ThinkingStep = _currentScopeType switch
+                    {
+                        ChatScopeType.Collection => $"Searching scoped collection '{_currentScopeName}'...",
+                        ChatScopeType.Project => $"Searching project '{_currentScopeName}' resources...",
+                        ChatScopeType.Document => $"Searching active document '{_currentScopeName}'...",
+                        _ => "Searching document database & evaluating sources..."
+                    };
+
+                    var ragResult = await _ragService.QueryWithSourcesAsync(query, updateProgress, allowedDocIds: _currentScopeDocIds, modelFlavor: _selectedModelFlavor);
+                    answer = ragResult.Answer;
+                    citations = ragResult.Citations;
+
+                    // Automatically load the top referenced document in the Inspector
+                    if (!string.IsNullOrWhiteSpace(ragResult.TopDocumentPath) && File.Exists(ragResult.TopDocumentPath))
+                    {
+                        await LoadDocumentForCitationAsync(ragResult.TopDocumentPath);
+                    }
+                    else if (citations.Count > 0)
+                    {
+                        await LoadDocumentForCitationAsync(citations[0]);
+                    }
+
+                    // Populate Cited Sources collection for the inspector tab
+                    CitedSources.Clear();
+                    var zoteroPapers = await _zoteroSyncService.GetPapersAsync();
+                    var customPapers = await _customPaperService.GetCustomPapersAsync();
+                    var allLibraryPapers = zoteroPapers.Concat(customPapers).ToList();
+
+                    foreach (var chunk in ragResult.RetrievedChunks)
+                    {
+                        var matching = allLibraryPapers.FirstOrDefault(p =>
+                            (!string.IsNullOrWhiteSpace(chunk.FilePath) && p.PdfPath == chunk.FilePath) ||
+                            (!string.IsNullOrWhiteSpace(chunk.FileName) && p.Title.Contains(chunk.FileName, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrWhiteSpace(chunk.Title) && p.Title.Equals(chunk.Title, StringComparison.OrdinalIgnoreCase)));
+
+                        if (matching != null)
+                        {
+                            if (!CitedSources.Any(cs => cs.Title == matching.Title))
+                            {
+                                CitedSources.Add(matching);
+                            }
+                        }
+                        else
+                        {
+                            if (!CitedSources.Any(cs => cs.Title == chunk.Title))
+                            {
+                                CitedSources.Add(new PaperModel
+                                {
+                                    Title = !string.IsNullOrWhiteSpace(chunk.Title) ? chunk.Title : (!string.IsNullOrWhiteSpace(chunk.FileName) ? chunk.FileName : "Referenced Document"),
+                                    Author = !string.IsNullOrWhiteSpace(chunk.Author) ? chunk.Author : "Cited Author",
+                                    Year = chunk.Year > 0 ? chunk.Year.ToString() : "Unknown",
+                                    Category = "RAG Citation",
+                                    PdfPath = chunk.FilePath ?? string.Empty
+                                });
+                            }
+                        }
+                    }
+                }
+
+                liveTimer.Stop();
+                stopwatch.Stop();
+
+                thinkingMsg.IsThinking = false;
+                thinkingMsg.Content = answer;
+                thinkingMsg.DurationSeconds = stopwatch.Elapsed.TotalSeconds;
+                thinkingMsg.Citations = citations;
+
+                await _chatHistoryService.AddMessageAsync(thinkingMsg);
+            }
+            catch (Exception ex)
+            {
+                liveTimer.Stop();
+                stopwatch.Stop();
+                thinkingMsg.IsThinking = false;
+                thinkingMsg.Content = $"An error occurred while generating the answer: {ex.Message}";
+                await _chatHistoryService.AddMessageAsync(thinkingMsg);
+            }
+        }
+
+        #endregion
+
+        #region Inspector & Robust Tab Document Viewer
+
+        private void ToggleInspectorButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isInspectorVisible)
+            {
+                PdfViewerColumn.Width = new GridLength(0);
+                ToggleInspectorText.Text = "Show Inspector";
+                _isInspectorVisible = false;
+            }
+            else
+            {
+                PdfViewerColumn.Width = new GridLength(380);
+                ToggleInspectorText.Text = "Hide Inspector";
+                _isInspectorVisible = true;
+            }
+        }
+
+        private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
+        {
+            PdfViewerColumn.Width = new GridLength(0);
+            ToggleInspectorText.Text = "Show Inspector";
+            _isInspectorVisible = false;
+        }
+
+        private void EnsureInspectorVisible()
+        {
+            if (!_isInspectorVisible)
+            {
+                PdfViewerColumn.Width = new GridLength(380);
+                ToggleInspectorText.Text = "Hide Inspector";
+                _isInspectorVisible = true;
+            }
+        }
+
+        private async void DocTabView_AddTabButtonClick(TabView sender, object args)
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+                picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.List;
+                picker.FileTypeFilter.Add(".pdf");
+                picker.FileTypeFilter.Add(".html");
+                picker.FileTypeFilter.Add(".htm");
+                picker.FileTypeFilter.Add(".txt");
+                picker.FileTypeFilter.Add(".md");
+
+                var file = await picker.PickSingleFileAsync();
+                if (file != null)
+                {
+                    await OpenDocumentInTabAsync(file.Name, file.Path, null);
+                }
+            }
+            catch { }
+        }
+
+        private void DocTabView_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
+        {
+            var tab = args.Item as TabViewItem ?? args.Tab;
+            if (tab != null)
+            {
+                if (tab.Content is Panel panel)
+                {
+                    var webView = panel.Children.OfType<Microsoft.UI.Xaml.Controls.WebView2>().FirstOrDefault() ?? 
+                                  panel.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<Microsoft.UI.Xaml.Controls.WebView2>()).FirstOrDefault();
+                    webView?.Close();
+                }
+                sender.TabItems.Remove(tab);
+            }
+        }
+
+        private async void OpenNewWebTab_Click(object sender, RoutedEventArgs e)
+        {
+            var urlBox = new TextBox { PlaceholderText = "https://arxiv.org/ or enter any URL...", Width = 350 };
+            var dialog = new ContentDialog
+            {
+                Title = "Open Web Page in Workspace",
+                Content = urlBox,
+                PrimaryButtonText = "Open Page",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = this.XamlRoot
+            };
+
+            var res = await dialog.ShowAsync();
+            if (res == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(urlBox.Text))
+            {
+                var url = urlBox.Text.Trim();
+                if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    url = "https://" + url;
+                }
+                await OpenDocumentInTabAsync(url, url, null, isWeb: true);
+            }
+        }
+
+        private async void OpenCitationInTab_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is PaperModel paper)
+            {
+                await OpenDocumentInTabAsync(paper.Title, paper.PdfPath, paper);
+            }
+        }
+
+        private async Task LoadDocumentForCitationAsync(string citationOrPath)
+        {
+            if (string.IsNullOrWhiteSpace(citationOrPath)) return;
+
+            var papers = await _zoteroSyncService.GetPapersAsync();
+            var customPapers = await _customPaperService.GetCustomPapersAsync();
+            var all = papers.Concat(customPapers).ToList();
+
+            var cleanCitation = citationOrPath.Trim();
+            if (cleanCitation.StartsWith("[") && cleanCitation.EndsWith("]"))
+            {
+                cleanCitation = cleanCitation.Trim('[', ']').Trim();
+            }
+
+            PaperModel? paper = null;
+
+            // 1. Try to match by "Source N" index from CitedSources
+            var sourceIndexMatch = Regex.Match(cleanCitation, @"^(?:Source|Doc|Paper)\s*(\d+)", RegexOptions.IgnoreCase);
+            if (sourceIndexMatch.Success && int.TryParse(sourceIndexMatch.Groups[1].Value, out int sIdx))
+            {
+                if (sIdx >= 1 && sIdx <= CitedSources.Count)
+                {
+                    paper = CitedSources[sIdx - 1];
+                }
+            }
+
+            // 2. Extract title if format is "Source X: Title"
+            string targetTitle = cleanCitation;
+            if (cleanCitation.Contains(":"))
+            {
+                targetTitle = cleanCitation.Substring(cleanCitation.IndexOf(":") + 1).Trim();
+            }
+
+            // 3. Match from CitedSources or all library papers
+            if (paper == null)
+            {
+                paper = CitedSources.FirstOrDefault(p =>
+                    (!string.IsNullOrWhiteSpace(p.PdfPath) && p.PdfPath.Equals(citationOrPath, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.Title) && p.Title.Equals(targetTitle, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.Title) && targetTitle.Contains(p.Title, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.FileName) && targetTitle.Contains(p.FileName, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (paper == null)
+            {
+                paper = all.FirstOrDefault(p =>
+                    (!string.IsNullOrWhiteSpace(p.PdfPath) && p.PdfPath.Equals(citationOrPath, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.Title) && p.Title.Equals(targetTitle, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(p.Title) && (targetTitle.Contains(p.Title, StringComparison.OrdinalIgnoreCase) || p.Title.Contains(targetTitle, StringComparison.OrdinalIgnoreCase))) ||
+                    (!string.IsNullOrWhiteSpace(p.FileName) && (targetTitle.Contains(p.FileName, StringComparison.OrdinalIgnoreCase) || p.FileName.Contains(targetTitle, StringComparison.OrdinalIgnoreCase))));
+            }
+
+            if (paper != null && paper.HasPdf && File.Exists(paper.PdfPath))
+            {
+                await OpenDocumentInTabAsync(paper.Title, paper.PdfPath, paper);
+            }
+            else if (paper != null && !string.IsNullOrWhiteSpace(paper.PdfPath))
+            {
+                await OpenDocumentInTabAsync(paper.Title, paper.PdfPath, paper);
+            }
+            else if (paper != null && !string.IsNullOrWhiteSpace(paper.Url))
+            {
+                await OpenDocumentInTabAsync(paper.Title, paper.Url, paper, isWeb: true);
+            }
+            else if (File.Exists(citationOrPath))
+            {
+                await OpenDocumentInTabAsync(Path.GetFileName(citationOrPath), citationOrPath, null);
+            }
+            else if (citationOrPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || citationOrPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                await OpenDocumentInTabAsync(citationOrPath, citationOrPath, null, isWeb: true);
+            }
+        }
+
+        public async Task OpenDocumentInTabAsync(string title, string filePathOrUrl, PaperModel? paper = null, bool isWeb = false)
+        {
+            EnsureInspectorVisible();
+
+            // Check if already open
+            foreach (var item in DocTabView.TabItems)
+            {
+                if (item is TabViewItem existingTab && (string)existingTab.Tag == filePathOrUrl)
+                {
+                    DocTabView.SelectedItem = existingTab;
+                    return;
+                }
+            }
+
+            var tab = new TabViewItem
+            {
+                Header = title,
+                Tag = filePathOrUrl,
+                IsClosable = true
+            };
+
+            var isPdf = !isWeb && (filePathOrUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || (paper != null && paper.HasPdf));
+
+            var container = new Grid();
+            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            var errorInfoBar = new InfoBar
+            {
+                IsOpen = false,
+                Severity = InfoBarSeverity.Error,
+                Margin = new Thickness(8, 4, 8, 4)
+            };
+            Grid.SetRow(errorInfoBar, 1);
+            container.Children.Add(errorInfoBar);
+
+            var webView = new WebView2 { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+            var progressRing = new ProgressRing { IsActive = true, Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+
+            if (isPdf)
+            {
+                tab.IconSource = new FontIconSource { Glyph = "\uE8A5" };
+
+                // PDF Action Toolbar
+                var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 4, 8, 8) };
+
+                var zoomInBtn = new Button { Content = "➕ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
+                zoomInBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = (parseFloat(document.body.style.zoom || 1) + 0.15);"); } catch { } };
+
+                var zoomOutBtn = new Button { Content = "➖ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
+                zoomOutBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = Math.max(0.4, (parseFloat(document.body.style.zoom || 1) - 0.15));"); } catch { } };
+
+                var openExtBtn = new Button { Content = "↗ External App", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
+                openExtBtn.Click += (s, e) =>
+                {
+                    try
+                    {
+                        if (File.Exists(filePathOrUrl))
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePathOrUrl) { UseShellExecute = true });
+                        }
+                    }
+                    catch { }
+                };
+
+                toolbar.Children.Add(zoomInBtn);
+                toolbar.Children.Add(zoomOutBtn);
+                toolbar.Children.Add(openExtBtn);
+
+                if (paper != null)
+                {
+                    var bibBtn = new Button { Content = "📋 BibTeX", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
+                    bibBtn.Click += (s, e) =>
+                    {
+                        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                        dp.SetText(paper.BibTex);
+                        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                        bibBtn.Content = "✅ Copied!";
+                    };
+                    toolbar.Children.Add(bibBtn);
+                }
+
+                Grid.SetRow(toolbar, 0);
+                container.Children.Add(toolbar);
+            }
+            else
+            {
+                tab.IconSource = new FontIconSource { Glyph = "\uE774" };
+
+                // Web Navigation Bar
+                var navBar = new Grid { Margin = new Thickness(8, 4, 8, 8) };
+                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var backBtn = new Button { Content = "◀", FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+                backBtn.Click += (s, e) => { if (webView.CanGoBack) webView.GoBack(); };
+
+                var fwdBtn = new Button { Content = "▶", FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
+                fwdBtn.Click += (s, e) => { if (webView.CanGoForward) webView.GoForward(); };
+
+                var urlField = new TextBox { Text = filePathOrUrl, FontSize = 11 };
+                urlField.KeyDown += (s, e) =>
+                {
+                    if (e.Key == Windows.System.VirtualKey.Enter)
+                    {
+                        var target = urlField.Text.Trim();
+                        if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            target = "https://" + target;
+                        }
+                        try { webView.CoreWebView2?.Navigate(target); } catch { }
+                    }
+                };
+
+                var refreshBtn = new Button { Content = "🔄", FontSize = 11, Margin = new Thickness(4, 0, 0, 0) };
+                refreshBtn.Click += (s, e) => { try { webView.Reload(); } catch { } };
+
+                Grid.SetColumn(backBtn, 0);
+                Grid.SetColumn(fwdBtn, 1);
+                Grid.SetColumn(urlField, 2);
+                Grid.SetColumn(refreshBtn, 3);
+
+                navBar.Children.Add(backBtn);
+                navBar.Children.Add(fwdBtn);
+                navBar.Children.Add(urlField);
+                navBar.Children.Add(refreshBtn);
+
+                Grid.SetRow(navBar, 0);
+                container.Children.Add(navBar);
+            }
+
+            var docGrid = new Grid();
+            docGrid.Children.Add(webView);
+            docGrid.Children.Add(progressRing);
+
+            webView.NavigationStarting += (s, e) =>
+            {
+                progressRing.IsActive = true;
+                progressRing.Visibility = Visibility.Visible;
+                errorInfoBar.IsOpen = false;
+            };
+
+            webView.NavigationCompleted += (s, e) =>
+            {
+                progressRing.IsActive = false;
+                progressRing.Visibility = Visibility.Collapsed;
+
+                if (!e.IsSuccess)
+                {
+                    errorInfoBar.IsOpen = true;
+                    errorInfoBar.Severity = InfoBarSeverity.Error;
+                    errorInfoBar.Title = "Page Loading Failed";
+                    errorInfoBar.Message = $"Could not load target: {e.WebErrorStatus}. Please check the network connection or file path.";
+                }
+            };
+
+            Grid.SetRow(docGrid, 2);
+            container.Children.Add(docGrid);
+            tab.Content = container;
+
+            DocTabView.TabItems.Add(tab);
+            DocTabView.SelectedItem = tab;
+
+            if (isPdf && !File.Exists(filePathOrUrl))
+            {
+                progressRing.IsActive = false;
+                progressRing.Visibility = Visibility.Collapsed;
+                errorInfoBar.IsOpen = true;
+                errorInfoBar.Severity = InfoBarSeverity.Warning;
+                errorInfoBar.Title = "PDF File Not Found";
+                errorInfoBar.Message = $"The local PDF was not found at '{filePathOrUrl}'.";
+                
+                var locateBtn = new Button { Content = "📁 Locate PDF File...", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                locateBtn.Click += async (s, e) =>
+                {
+                    var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                    var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                    picker.FileTypeFilter.Add(".pdf");
+                    var picked = await picker.PickSingleFileAsync();
+                    if (picked != null)
+                    {
+                        if (paper != null)
+                        {
+                            paper.PdfPath = picked.Path;
+                            await _zoteroSyncService.UpdatePaperAsync(paper);
+                        }
+                        DocTabView.TabItems.Remove(tab);
+                        await OpenDocumentInTabAsync(title, picked.Path, paper);
+                    }
+                };
+                errorInfoBar.ActionButton = locateBtn;
+                return;
+            }
+
+            string targetUri;
+            if (isWeb || filePathOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || filePathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                var cleanUrl = filePathOrUrl.Trim();
+                if (!cleanUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !cleanUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    cleanUrl = "https://" + cleanUrl;
+                }
+                targetUri = cleanUrl;
+            }
+            else if (File.Exists(filePathOrUrl))
+            {
+                targetUri = new Uri(Path.GetFullPath(filePathOrUrl)).AbsoluteUri;
+            }
+            else
+            {
+                return;
+            }
+
+            await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, targetUri, progressRing, errorInfoBar);
+        }
+
+        private void CopyBibTex_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is PaperModel paper)
+            {
+                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dp.SetText(paper.BibTex);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                btn.Content = "✅ Copied!";
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                timer.Tick += (s, ev) => { btn.Content = "📋 Copy BibTeX"; timer.Stop(); };
+                timer.Start();
+            }
+        }
+
+        private void CopyApa_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is PaperModel paper)
+            {
+                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dp.SetText(paper.ApaCitation);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                btn.Content = "✅ Copied!";
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                timer.Tick += (s, ev) => { btn.Content = "📋 Copy APA"; timer.Stop(); };
+                timer.Start();
+            }
+        }
+
+        private async void CitationButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string cite)
+            {
+                await LoadDocumentForCitationAsync(cite);
+            }
+        }
+
+        private async void AddToZotero_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is PaperModel paper)
+            {
+                btn.IsEnabled = false;
+                btn.Content = "⏳ Adding...";
+                try
+                {
+                    var res = await _zoteroApiService.AddPaperToZoteroAsync(paper);
+                    btn.Content = res.success ? "✅ Added to Zotero!" : "❌ Error Adding";
+                }
+                catch
+                {
+                    btn.Content = "❌ Failed";
+                }
+                finally
+                {
+                    btn.IsEnabled = true;
+                }
+            }
+        }
+
+        #endregion
+    }
+}

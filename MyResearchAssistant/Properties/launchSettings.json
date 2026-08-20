@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "MyResearchAssistant (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "MyResearchAssistant (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

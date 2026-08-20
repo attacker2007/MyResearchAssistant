@@ -189,6 +189,7 @@ GUIDELINES FOR ANSWERING:
 2. Cite your sources clearly using the format: [Source X: <FileName>].
 3. If multiple papers discuss the topic, synthesize and connect their insights into a coherent narrative.
 4. Maintain a clear, readable academic tone.
+5. IMPORTANT: Output ONLY your final, polished academic response. Do NOT output internal scratchpads, thinking process, or <think> tags.
 
 OUTPUT FORMAT REQUIREMENTS:
 Structure your response in clean Markdown using these distinct sections:

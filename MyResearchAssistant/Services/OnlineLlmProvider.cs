@@ -100,11 +100,8 @@ namespace MyResearchAssistant.Services
                     {
                         var rawText = content.GetString() ?? string.Empty;
 
-                        // Clean up reasoning models <think>...</think> tags if present
-                        if (rawText.Contains("<think>"))
-                        {
-                            rawText = Regex.Replace(rawText, @"<think>[\s\S]*?</think>", "").Trim();
-                        }
+                        // Thoroughly clean up reasoning model internal thoughts (<think>, ```thought, etc.)
+                        rawText = AiProviderManager.CleanAiResponse(rawText);
 
                         if (!string.IsNullOrWhiteSpace(rawText))
                         {

@@ -221,66 +221,122 @@ namespace MyResearchAssistant.Views
 
         private async void TestOnlineServer_Click(object sender, RoutedEventArgs e)
         {
-            OnlineStatusText.Text = "Testing connection to Primary Cloud Service...";
+            PrimaryCloudStatusText.Text = "Testing connection to Primary Cloud Service...";
             var apiKey = OnlineApiKeyBox.Password.Trim();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                OnlineStatusText.Text = "⚠️ Please enter a Primary API Key above before testing.";
+                PrimaryCloudStatusText.Text = "⚠️ Please enter a Primary API Key above before testing.";
                 return;
             }
 
             var baseUrl = OnlineBaseUrlBox.Text.Trim().TrimEnd('/');
             var lightPrimary = CloudLightPrimaryBox.Text.Trim();
+            var lightFallback = CloudLightFallbackBox.Text.Trim();
             var deepPrimary = CloudDeepPrimaryBox.Text.Trim();
+            var deepFallback = CloudDeepFallbackBox.Text.Trim();
 
             var sb = new StringBuilder();
             sb.AppendLine("--- Primary Cloud Service Test ---");
+            int testedCount = 0;
 
+            // 1. Light Primary
             if (!string.IsNullOrWhiteSpace(lightPrimary))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightPrimary);
-                sb.AppendLine(success ? $"✅ Light Primary '{lightPrimary}': Connected!" : $"⚠️ Light Primary '{lightPrimary}': {msg}");
+                sb.AppendLine(success ? $"✅ Light Primary [{lightPrimary}]: Connected successfully!" : $"⚠️ Light Primary [{lightPrimary}]: {msg}");
+                testedCount++;
             }
 
+            // 2. Light Fallback
+            if (!string.IsNullOrWhiteSpace(lightFallback))
+            {
+                var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightFallback);
+                sb.AppendLine(success ? $"✅ Light Fallback [{lightFallback}]: Connected successfully!" : $"⚠️ Light Fallback [{lightFallback}]: {msg}");
+                testedCount++;
+            }
+
+            // 3. Deep Primary
             if (!string.IsNullOrWhiteSpace(deepPrimary) && deepPrimary != lightPrimary)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepPrimary);
-                sb.AppendLine(success ? $"✅ Deep Primary '{deepPrimary}': Connected!" : $"⚠️ Deep Primary '{deepPrimary}': {msg}");
+                sb.AppendLine(success ? $"✅ Deep Primary [{deepPrimary}]: Connected successfully!" : $"⚠️ Deep Primary [{deepPrimary}]: {msg}");
+                testedCount++;
             }
 
-            OnlineStatusText.Text = sb.ToString();
+            // 4. Deep Fallback
+            if (!string.IsNullOrWhiteSpace(deepFallback) && deepFallback != lightFallback)
+            {
+                var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepFallback);
+                sb.AppendLine(success ? $"✅ Deep Fallback [{deepFallback}]: Connected successfully!" : $"⚠️ Deep Fallback [{deepFallback}]: {msg}");
+                testedCount++;
+            }
+
+            if (testedCount == 0)
+            {
+                sb.AppendLine("ℹ️ No model names specified to test. Enter at least one model name above.");
+            }
+
+            PrimaryCloudStatusText.Text = sb.ToString();
         }
 
         private async void TestBackupOnlineServer_Click(object sender, RoutedEventArgs e)
         {
-            OnlineStatusText.Text = "Testing connection to Backup Cloud Service...";
+            BackupCloudStatusText.Text = "Testing connection to Backup Cloud Service...";
             var apiKey = BackupOnlineApiKeyBox.Password.Trim();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                OnlineStatusText.Text = "⚠️ Please enter a Backup API Key above before testing.";
+                BackupCloudStatusText.Text = "⚠️ Please enter a Backup API Key above before testing.";
                 return;
             }
 
             var baseUrl = BackupOnlineBaseUrlBox.Text.Trim().TrimEnd('/');
             var lightPrimary = BackupCloudLightPrimaryBox.Text.Trim();
+            var lightFallback = BackupCloudLightFallbackBox.Text.Trim();
             var deepPrimary = BackupCloudDeepPrimaryBox.Text.Trim();
+            var deepFallback = BackupCloudDeepFallbackBox.Text.Trim();
 
             var sb = new StringBuilder();
             sb.AppendLine("--- Backup Cloud Service Test ---");
+            int testedCount = 0;
 
+            // 1. Backup Light Primary
             if (!string.IsNullOrWhiteSpace(lightPrimary))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightPrimary);
-                sb.AppendLine(success ? $"✅ Backup Light '{lightPrimary}': Connected!" : $"⚠️ Backup Light '{lightPrimary}': {msg}");
+                sb.AppendLine(success ? $"✅ Backup Light Primary [{lightPrimary}]: Connected successfully!" : $"⚠️ Backup Light Primary [{lightPrimary}]: {msg}");
+                testedCount++;
             }
 
+            // 2. Backup Light Fallback
+            if (!string.IsNullOrWhiteSpace(lightFallback))
+            {
+                var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightFallback);
+                sb.AppendLine(success ? $"✅ Backup Light Fallback [{lightFallback}]: Connected successfully!" : $"⚠️ Backup Light Fallback [{lightFallback}]: {msg}");
+                testedCount++;
+            }
+
+            // 3. Backup Deep Primary
             if (!string.IsNullOrWhiteSpace(deepPrimary) && deepPrimary != lightPrimary)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepPrimary);
-                sb.AppendLine(success ? $"✅ Backup Deep '{deepPrimary}': Connected!" : $"⚠️ Backup Deep '{deepPrimary}': {msg}");
+                sb.AppendLine(success ? $"✅ Backup Deep Primary [{deepPrimary}]: Connected successfully!" : $"⚠️ Backup Deep Primary [{deepPrimary}]: {msg}");
+                testedCount++;
             }
 
-            OnlineStatusText.Text = sb.ToString();
+            // 4. Backup Deep Fallback
+            if (!string.IsNullOrWhiteSpace(deepFallback) && deepFallback != lightFallback)
+            {
+                var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepFallback);
+                sb.AppendLine(success ? $"✅ Backup Deep Fallback [{deepFallback}]: Connected successfully!" : $"⚠️ Backup Deep Fallback [{deepFallback}]: {msg}");
+                testedCount++;
+            }
+
+            if (testedCount == 0)
+            {
+                sb.AppendLine("ℹ️ No backup model names specified to test. Enter at least one backup model name above.");
+            }
+
+            BackupCloudStatusText.Text = sb.ToString();
         }
 
         private async Task<(bool success, string message)> TestCloudModelEndpointAsync(string baseUrl, string apiKey, string model)

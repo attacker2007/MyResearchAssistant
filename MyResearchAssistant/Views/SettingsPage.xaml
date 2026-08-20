@@ -212,6 +212,7 @@
                                     </Border>
 
                                     <Button Content="🌐 Test Primary Cloud Service" Click="TestOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}"/>
+                                    <TextBlock x:Name="PrimaryCloudStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                                 </StackPanel>
                             </Border>
 
@@ -272,10 +273,9 @@
                                     </Border>
 
                                     <Button Content="🌐 Test Backup Cloud Service" Click="TestBackupOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}"/>
+                                    <TextBlock x:Name="BackupCloudStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                                 </StackPanel>
                             </Border>
-
-                            <TextBlock x:Name="OnlineStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

@@ -90,7 +90,7 @@ namespace MyResearchAssistant.Services
                 {
                     if (!string.IsNullOrWhiteSpace(result?.Response))
                     {
-                        return result.Response;
+                        return AiProviderManager.CleanAiResponse(result.Response);
                     }
                 }
                 else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)

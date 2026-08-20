@@ -51,6 +51,10 @@ namespace MyResearchAssistant.Services
             richText.Blocks.Clear();
             if (string.IsNullOrWhiteSpace(markdown)) return;
 
+            // Strip any internal model reasoning tags (<think>, ```thought, etc.)
+            markdown = AiProviderManager.CleanAiResponse(markdown);
+            if (string.IsNullOrWhiteSpace(markdown)) return;
+
             var lines = markdown.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
             Paragraph? currentParagraph = null;
             bool inCodeBlock = false;

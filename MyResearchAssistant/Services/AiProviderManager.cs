@@ -382,6 +382,30 @@ namespace MyResearchAssistant.Services
             return "⚠️ **No AI Models Configured**\n\nPlease configure either a Cloud AI API Key or a Local Ollama model in ⚙️ Settings.";
         }
 
+        public static string CleanAiResponse(string? rawText)
+        {
+            if (string.IsNullOrWhiteSpace(rawText)) return string.Empty;
+
+            var cleaned = rawText;
+
+            // 1. Remove standard <think>...</think> blocks
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"<think>[\s\S]*?</think>", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // 2. Remove unclosed <think> blocks (in case generation stopped before closing tag)
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"<think>[\s\S]*$", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // 3. Remove [THOUGHT]...[/THOUGHT] or [THINKING]...[/THINKING] tags
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\[(?:thought|thinking)\][\s\S]*?\[\/(?:thought|thinking)\]", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // 4. Remove fenced thought code blocks (```thought ... ``` or ```thinking ... ```)
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"```(?:thought|thinking)[\s\S]*?```", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // 5. Remove "Thinking Process: ..." or "**Thinking Process:** ..." header sections if present
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"^(?:(?:\*\*|\*|#+ )?Thinking Process(?:\*\*|\*|:)?[\s\S]*?\n\n)", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+
+            return cleaned.Trim();
+        }
+
         private static bool IsSuccessResult(string? result)
         {
             if (string.IsNullOrWhiteSpace(result)) return false;

@@ -72,7 +72,8 @@ namespace MyResearchAssistant.Services
 
         /// <summary>
         /// Waits for a WebView2 to be loaded in the visual tree, then initializes and navigates it.
-        /// The caller should already have added the tab/container to the UI before calling this.
+        /// The caller should already have selected the tab/container before calling this.
+        /// Automatically re-navigates when the WebView2 re-enters the visual tree (tab re-selection).
         /// </summary>
         public static async Task SafeInitializeAndNavigateAsync(
             WebView2 webView,
@@ -82,8 +83,7 @@ namespace MyResearchAssistant.Services
         {
             try
             {
-                // Wait for the WebView2 to be attached to the visual tree.
-                // Without this it cannot be initialized and CoreWebView2 stays null.
+                // Wait for the WebView2 to be in the visual tree.
                 if (!webView.IsLoaded)
                 {
                     var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -95,19 +95,17 @@ namespace MyResearchAssistant.Services
                     };
                     webView.Loaded += onLoaded;
 
-                    // Give the layout system up to 3 seconds to attach the element.
-                    // (Previously 800 ms — too short for heavy tab layouts.)
-                    var timeoutTask = Task.Delay(3000);
-                    var completed = await Task.WhenAny(tcs.Task, timeoutTask);
+                    // Wait up to 5 seconds; proceed anyway if IsLoaded is true even without the event
+                    await Task.WhenAny(tcs.Task, Task.Delay(5000));
+                    webView.Loaded -= onLoaded; // harmless no-op if already removed
+                }
 
-                    if (completed == timeoutTask && !webView.IsLoaded)
-                    {
-                        // Detach handler so it doesn't fire later
-                        webView.Loaded -= onLoaded;
-                        throw new InvalidOperationException(
-                            "WebView2 did not attach to the visual tree in time. " +
-                            "Make sure the tab is selected before calling this method.");
-                    }
+                // Even after timeout, try if the element is now loaded
+                if (!webView.IsLoaded)
+                {
+                    throw new InvalidOperationException(
+                        "WebView2 did not attach to the visual tree. " +
+                        "Ensure the tab containing the viewer is selected before navigating.");
                 }
 
                 await InitializeWebViewAsync(webView);
@@ -115,14 +113,52 @@ namespace MyResearchAssistant.Services
                 if (webView.CoreWebView2 == null)
                 {
                     throw new InvalidOperationException(
-                        "CoreWebView2 could not be initialized. " +
-                        "Please verify that the Microsoft Edge WebView2 Runtime is installed.");
+                        "WebView2 Runtime is not available. " +
+                        "Please install the Microsoft Edge WebView2 Runtime from microsoft.com/edge.");
                 }
 
-                string uriToNavigate = ResolveUri(webView, targetUri);
-                webView.CoreWebView2.Navigate(uriToNavigate);
+                // --- Resolve the URI to navigate to ---
+                string resolvedUri = ResolveUri(targetUri);
 
-                // Safety timeout: hide progress ring after 30 s even if no NavigationCompleted fires
+                // --- Hook: re-navigate when tab re-enters visual tree after being deselected ---
+                // In WinUI3 TabView, switching tabs fires Unloaded (hides HWND) then Loaded
+                // (shows HWND) but does NOT re-navigate, leaving the viewer blank.
+                bool isFirstLoad = true;
+                webView.Loaded += async (s, e) =>
+                {
+                    if (isFirstLoad) { isFirstLoad = false; return; } // skip the initial load we just handled
+                    try
+                    {
+                        if (webView.CoreWebView2 != null)
+                        {
+                            // Re-initialize in case HWND was re-created
+                            await webView.EnsureCoreWebView2Async();
+                            webView.CoreWebView2.Navigate(resolvedUri);
+                        }
+                    }
+                    catch { }
+                };
+
+                // --- Hook: handle renderer process crashes ---
+                webView.CoreWebView2.ProcessFailed += (s, args) =>
+                {
+                    webView.DispatcherQueue?.TryEnqueue(() =>
+                    {
+                        if (progressRing != null) { progressRing.IsActive = false; progressRing.Visibility = Visibility.Collapsed; }
+                        if (errorInfoBar != null)
+                        {
+                            errorInfoBar.IsOpen = true;
+                            errorInfoBar.Severity = InfoBarSeverity.Error;
+                            errorInfoBar.Title = "Viewer Process Crashed";
+                            errorInfoBar.Message = $"The document viewer process crashed ({args.ProcessFailedKind}). Close and reopen the tab to try again.";
+                        }
+                    });
+                };
+
+                // --- Navigate ---
+                webView.CoreWebView2.Navigate(resolvedUri);
+
+                // Safety timeout: hide progress ring after 30 s if NavigationCompleted never fires
                 if (progressRing != null)
                 {
                     _ = Task.Delay(30_000).ContinueWith(_ =>
@@ -140,12 +176,7 @@ namespace MyResearchAssistant.Services
             }
             catch (Exception ex)
             {
-                if (progressRing != null)
-                {
-                    progressRing.IsActive = false;
-                    progressRing.Visibility = Visibility.Collapsed;
-                }
-
+                if (progressRing != null) { progressRing.IsActive = false; progressRing.Visibility = Visibility.Collapsed; }
                 if (errorInfoBar != null)
                 {
                     errorInfoBar.IsOpen = true;
@@ -158,51 +189,31 @@ namespace MyResearchAssistant.Services
 
         /// <summary>
         /// Resolves a file path or URL to the URI that should be navigated to.
-        /// For local PDFs, maps a virtual host so Chromium's PDF viewer works correctly.
+        /// For local files (PDFs), returns a proper file:// URI.
+        /// WebView2 (Chromium) renders PDFs from file:// URIs natively.
         /// </summary>
-        private static string ResolveUri(WebView2 webView, string targetUri)
+        private static string ResolveUri(string targetUri)
         {
-            // Detect local file paths
-            string? localFilePath = null;
-
+            // Already a file:// URI — ensure the file exists and return as-is
             if (targetUri.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
                     var uri = new Uri(targetUri);
                     if (File.Exists(uri.LocalPath))
-                        localFilePath = Path.GetFullPath(uri.LocalPath);
+                        return new Uri(Path.GetFullPath(uri.LocalPath)).AbsoluteUri;
                 }
                 catch { }
+                return targetUri;
             }
-            else if (File.Exists(targetUri))
+
+            // Local file path (absolute or relative)
+            if (File.Exists(targetUri))
             {
-                localFilePath = Path.GetFullPath(targetUri);
+                return new Uri(Path.GetFullPath(targetUri)).AbsoluteUri;
             }
 
-            if (!string.IsNullOrEmpty(localFilePath))
-            {
-                var folder = Path.GetDirectoryName(localFilePath);
-                var fileName = Path.GetFileName(localFilePath);
-
-                if (!string.IsNullOrEmpty(folder) && !string.IsNullOrEmpty(fileName))
-                {
-                    try
-                    {
-                        webView.CoreWebView2!.SetVirtualHostNameToFolderMapping(
-                            "app.localpdf",
-                            folder,
-                            CoreWebView2HostResourceAccessKind.Allow);
-
-                        return $"https://app.localpdf/{Uri.EscapeDataString(fileName)}";
-                    }
-                    catch
-                    {
-                        return new Uri(localFilePath).AbsoluteUri;
-                    }
-                }
-            }
-
+            // HTTP/HTTPS or other scheme — return as-is
             return targetUri;
         }
     }

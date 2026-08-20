@@ -628,6 +628,8 @@ namespace MyResearchAssistant.Views
                 tab.Content = container;
 
                 LibraryTabView.TabItems.Add(tab);
+                // Select the tab FIRST so WebView2 enters the visual tree, then initialize.
+                LibraryTabView.SelectedItem = tab;
                 var fileUri = new Uri(Path.GetFullPath(paper.PdfPath)).AbsoluteUri;
                 await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, fileUri, progressRing, errorInfoBar);
             }
@@ -814,6 +816,8 @@ namespace MyResearchAssistant.Views
             tab.Content = container;
 
             LibraryTabView.TabItems.Add(tab);
+            // Select the tab FIRST so WebView2 enters the visual tree, then initialize.
+            LibraryTabView.SelectedItem = tab;
             await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, cleanUrl, progressRing, errorInfoBar);
         }
 

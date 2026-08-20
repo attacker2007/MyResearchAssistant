@@ -950,6 +950,7 @@ namespace MyResearchAssistant.Views
             tab.Content = container;
 
             DocTabView.TabItems.Add(tab);
+            // Select the tab FIRST so the WebView2 enters the visual tree before we attempt initialization.
             DocTabView.SelectedItem = tab;
 
             if (isPdf && !File.Exists(filePathOrUrl))

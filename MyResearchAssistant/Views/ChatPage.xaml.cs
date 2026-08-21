@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MyResearchAssistant.Models;
 using MyResearchAssistant.Services;
+using MyResearchAssistant.Views.Controls;
 
 namespace MyResearchAssistant.Views
 {
@@ -800,6 +801,8 @@ namespace MyResearchAssistant.Views
                 }
             }
 
+            var isPdf = !isWeb && (filePathOrUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || (paper != null && paper.HasPdf));
+
             var tab = new TabViewItem
             {
                 Header = title,
@@ -807,204 +810,86 @@ namespace MyResearchAssistant.Views
                 IsClosable = true
             };
 
-            var isPdf = !isWeb && (filePathOrUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || (paper != null && paper.HasPdf));
-
-            var container = new Grid();
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            var errorInfoBar = new InfoBar
-            {
-                IsOpen = false,
-                Severity = InfoBarSeverity.Error,
-                Margin = new Thickness(8, 4, 8, 4)
-            };
-            Grid.SetRow(errorInfoBar, 1);
-            container.Children.Add(errorInfoBar);
-
-            var webView = new WebView2 { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-            var progressRing = new ProgressRing { IsActive = true, Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
             if (isPdf)
             {
                 tab.IconSource = new FontIconSource { Glyph = "\uE8A5" };
 
-                // PDF Action Toolbar
-                var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 4, 8, 8) };
+                var resolvedPdfPath = !string.IsNullOrWhiteSpace(filePathOrUrl) && File.Exists(filePathOrUrl) 
+                    ? filePathOrUrl 
+                    : (paper != null && !string.IsNullOrWhiteSpace(paper.PdfPath) ? paper.PdfPath : filePathOrUrl);
 
-                var zoomInBtn = new Button { Content = "➕ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-                zoomInBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = (parseFloat(document.body.style.zoom || 1) + 0.15);"); } catch { } };
-
-                var zoomOutBtn = new Button { Content = "➖ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-                zoomOutBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = Math.max(0.4, (parseFloat(document.body.style.zoom || 1) - 0.15));"); } catch { } };
-
-                var openExtBtn = new Button { Content = "↗ External App", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-                openExtBtn.Click += (s, e) =>
+                if (File.Exists(resolvedPdfPath))
                 {
-                    try
-                    {
-                        if (File.Exists(filePathOrUrl))
-                        {
-                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePathOrUrl) { UseShellExecute = true });
-                        }
-                    }
-                    catch { }
-                };
+                    var pdfViewer = new NativePdfViewer();
+                    tab.Content = pdfViewer;
 
-                toolbar.Children.Add(zoomInBtn);
-                toolbar.Children.Add(zoomOutBtn);
-                toolbar.Children.Add(openExtBtn);
+                    DocTabView.TabItems.Add(tab);
+                    DocTabView.SelectedItem = tab;
 
-                if (paper != null)
-                {
-                    var bibBtn = new Button { Content = "📋 BibTeX", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-                    bibBtn.Click += (s, e) =>
-                    {
-                        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                        dp.SetText(paper.BibTex);
-                        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                        bibBtn.Content = "✅ Copied!";
-                    };
-                    toolbar.Children.Add(bibBtn);
+                    await pdfViewer.LoadPdfAsync(resolvedPdfPath, paper);
                 }
+                else
+                {
+                    var container = new Grid();
+                    container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-                Grid.SetRow(toolbar, 0);
-                container.Children.Add(toolbar);
+                    var errorInfoBar = new InfoBar
+                    {
+                        IsOpen = true,
+                        Severity = InfoBarSeverity.Warning,
+                        Title = "PDF File Not Found",
+                        Message = $"The local PDF was not found at '{resolvedPdfPath}'.",
+                        Margin = new Thickness(12, 12, 12, 12)
+                    };
+
+                    var locateBtn = new Button { Content = "📁 Locate PDF File...", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                    locateBtn.Click += async (s, e) =>
+                    {
+                        var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
+                        WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                        picker.FileTypeFilter.Add(".pdf");
+                        var picked = await picker.PickSingleFileAsync();
+                        if (picked != null)
+                        {
+                            if (paper != null)
+                            {
+                                paper.PdfPath = picked.Path;
+                                await _zoteroSyncService.UpdatePaperAsync(paper);
+                            }
+                            DocTabView.TabItems.Remove(tab);
+                            await OpenDocumentInTabAsync(title, picked.Path, paper);
+                        }
+                    };
+                    errorInfoBar.ActionButton = locateBtn;
+
+                    Grid.SetRow(errorInfoBar, 0);
+                    container.Children.Add(errorInfoBar);
+                    tab.Content = container;
+
+                    DocTabView.TabItems.Add(tab);
+                    DocTabView.SelectedItem = tab;
+                }
             }
             else
             {
                 tab.IconSource = new FontIconSource { Glyph = "\uE774" };
 
-                // Web Navigation Bar
-                var navBar = new Grid { Margin = new Thickness(8, 4, 8, 8) };
-                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var backBtn = new Button { Content = "◀", FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
-                backBtn.Click += (s, e) => { if (webView.CanGoBack) webView.GoBack(); };
-
-                var fwdBtn = new Button { Content = "▶", FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
-                fwdBtn.Click += (s, e) => { if (webView.CanGoForward) webView.GoForward(); };
-
-                var urlField = new TextBox { Text = filePathOrUrl, FontSize = 11 };
-                urlField.KeyDown += (s, e) =>
-                {
-                    if (e.Key == Windows.System.VirtualKey.Enter)
-                    {
-                        var target = urlField.Text.Trim();
-                        if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                        {
-                            target = "https://" + target;
-                        }
-                        try { webView.CoreWebView2?.Navigate(target); } catch { }
-                    }
-                };
-
-                var refreshBtn = new Button { Content = "🔄", FontSize = 11, Margin = new Thickness(4, 0, 0, 0) };
-                refreshBtn.Click += (s, e) => { try { webView.Reload(); } catch { } };
-
-                Grid.SetColumn(backBtn, 0);
-                Grid.SetColumn(fwdBtn, 1);
-                Grid.SetColumn(urlField, 2);
-                Grid.SetColumn(refreshBtn, 3);
-
-                navBar.Children.Add(backBtn);
-                navBar.Children.Add(fwdBtn);
-                navBar.Children.Add(urlField);
-                navBar.Children.Add(refreshBtn);
-
-                Grid.SetRow(navBar, 0);
-                container.Children.Add(navBar);
-            }
-
-            var docGrid = new Grid();
-            docGrid.Children.Add(webView);
-            docGrid.Children.Add(progressRing);
-
-            webView.NavigationStarting += (s, e) =>
-            {
-                progressRing.IsActive = true;
-                progressRing.Visibility = Visibility.Visible;
-                errorInfoBar.IsOpen = false;
-            };
-
-            webView.NavigationCompleted += (s, e) =>
-            {
-                progressRing.IsActive = false;
-                progressRing.Visibility = Visibility.Collapsed;
-
-                if (!e.IsSuccess)
-                {
-                    errorInfoBar.IsOpen = true;
-                    errorInfoBar.Severity = InfoBarSeverity.Error;
-                    errorInfoBar.Title = "Page Loading Failed";
-                    errorInfoBar.Message = $"Could not load target: {e.WebErrorStatus}. Please check the network connection or file path.";
-                }
-            };
-
-            Grid.SetRow(docGrid, 2);
-            container.Children.Add(docGrid);
-            tab.Content = container;
-
-            DocTabView.TabItems.Add(tab);
-            // Select the tab FIRST so the WebView2 enters the visual tree before we attempt initialization.
-            DocTabView.SelectedItem = tab;
-
-            if (isPdf && !File.Exists(filePathOrUrl))
-            {
-                progressRing.IsActive = false;
-                progressRing.Visibility = Visibility.Collapsed;
-                errorInfoBar.IsOpen = true;
-                errorInfoBar.Severity = InfoBarSeverity.Warning;
-                errorInfoBar.Title = "PDF File Not Found";
-                errorInfoBar.Message = $"The local PDF was not found at '{filePathOrUrl}'.";
-                
-                var locateBtn = new Button { Content = "📁 Locate PDF File...", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-                locateBtn.Click += async (s, e) =>
-                {
-                    var picker = new Windows.Storage.Pickers.FileOpenPicker();
-                    var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
-                    WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-                    picker.FileTypeFilter.Add(".pdf");
-                    var picked = await picker.PickSingleFileAsync();
-                    if (picked != null)
-                    {
-                        if (paper != null)
-                        {
-                            paper.PdfPath = picked.Path;
-                            await _zoteroSyncService.UpdatePaperAsync(paper);
-                        }
-                        DocTabView.TabItems.Remove(tab);
-                        await OpenDocumentInTabAsync(title, picked.Path, paper);
-                    }
-                };
-                errorInfoBar.ActionButton = locateBtn;
-                return;
-            }
-
-            string targetUri;
-            if (isWeb || filePathOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || filePathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            {
                 var cleanUrl = filePathOrUrl.Trim();
                 if (!cleanUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !cleanUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     cleanUrl = "https://" + cleanUrl;
                 }
-                targetUri = cleanUrl;
-            }
-            else if (File.Exists(filePathOrUrl))
-            {
-                targetUri = new Uri(Path.GetFullPath(filePathOrUrl)).AbsoluteUri;
-            }
-            else
-            {
-                return;
-            }
 
-            await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, targetUri, progressRing, errorInfoBar);
+                var browser = new InAppWebBrowser();
+                tab.Content = browser;
+
+                DocTabView.TabItems.Add(tab);
+                DocTabView.SelectedItem = tab;
+
+                await browser.NavigateToUrlAsync(cleanUrl);
+            }
         }
 
         private void CopyBibTex_Click(object sender, RoutedEventArgs e)

@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MyResearchAssistant.Models;
 using MyResearchAssistant.Services;
+using MyResearchAssistant.Views.Controls;
 
 namespace MyResearchAssistant.Views
 {
@@ -502,139 +503,34 @@ namespace MyResearchAssistant.Views
                 IsClosable = true
             };
 
-            var container = new Grid();
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            var errorInfoBar = new InfoBar
-            {
-                IsOpen = false,
-                Severity = InfoBarSeverity.Error,
-                Margin = new Thickness(12, 4, 12, 4)
-            };
-            Grid.SetRow(errorInfoBar, 1);
-            container.Children.Add(errorInfoBar);
-
-            // Action Toolbar (Zoom, Rotate, Copy BibTeX, Open External, Edit, Add to Project)
-            var toolbar = new Border
-            {
-                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-                BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(12, 8, 12, 8)
-            };
-
-            var toolbarGrid = new Grid();
-            toolbarGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            toolbarGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var titleBlock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-            titleBlock.Children.Add(new TextBlock { Text = paper.Title, FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 });
-            titleBlock.Children.Add(new TextBlock { Text = $"{paper.Author} • {paper.Year} • {paper.Category}", FontSize = 11, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemControlPageTextBaseMediumBrush"] });
-            Grid.SetColumn(titleBlock, 0);
-            toolbarGrid.Children.Add(titleBlock);
-
-            var actionsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            
-            var webView = new WebView2 { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-            var progressRing = new ProgressRing { IsActive = true, Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
-            var zoomInBtn = new Button { Content = "➕ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            zoomInBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = (parseFloat(document.body.style.zoom || 1) + 0.15);"); } catch { } };
-
-            var zoomOutBtn = new Button { Content = "➖ Zoom", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            zoomOutBtn.Click += async (s, e) => { try { await webView.ExecuteScriptAsync("document.body.style.zoom = Math.max(0.4, (parseFloat(document.body.style.zoom || 1) - 0.15));"); } catch { } };
-
-            var bibBtn = new Button { Content = "📋 BibTeX", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            bibBtn.Click += (s, e) =>
-            {
-                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                dp.SetText(paper.BibTex);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                bibBtn.Content = "✅ Copied!";
-            };
-
-            var chatPaperBtn = new Button { Content = "💬 Chat", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            chatPaperBtn.Click += (s, e) =>
-            {
-                var scopeArgs = new ChatScopeNavigationArgs
-                {
-                    ScopeType = ChatScopeType.Document,
-                    ScopeId = paper.ItemId,
-                    ScopeName = paper.Title,
-                    ResourceDocIds = new HashSet<string> { paper.ItemId }
-                };
-                MainWindow.Current?.Navigate(typeof(ChatPage), scopeArgs);
-            };
-
-            var editBtn = new Button { Content = "✏️ Edit Metadata", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            editBtn.Click += async (s, e) => await OpenMetadataEditorTabAsync(paper);
-
-            var openExtBtn = new Button { Content = "↗ External", FontSize = 11, Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };
-            openExtBtn.Click += (s, e) =>
-            {
-                try
-                {
-                    if (paper.HasPdf && File.Exists(paper.PdfPath))
-                    {
-                        Process.Start(new ProcessStartInfo(paper.PdfPath) { UseShellExecute = true });
-                    }
-                    else if (paper.IsWebPage)
-                    {
-                        Process.Start(new ProcessStartInfo(paper.Url) { UseShellExecute = true });
-                    }
-                }
-                catch { }
-            };
-
-            actionsPanel.Children.Add(zoomInBtn);
-            actionsPanel.Children.Add(zoomOutBtn);
-            actionsPanel.Children.Add(bibBtn);
-            actionsPanel.Children.Add(chatPaperBtn);
-            actionsPanel.Children.Add(editBtn);
-            actionsPanel.Children.Add(openExtBtn);
-
-            Grid.SetColumn(actionsPanel, 1);
-            toolbarGrid.Children.Add(actionsPanel);
-            toolbar.Child = toolbarGrid;
-
-            Grid.SetRow(toolbar, 0);
-            container.Children.Add(toolbar);
-
-            // Document Canvas (WebView2 or Missing File Fallback)
+            // Document Canvas (Native PDF Viewer or Missing File Fallback)
             if (!string.IsNullOrWhiteSpace(paper.PdfPath) && File.Exists(paper.PdfPath))
             {
-                var docGrid = new Grid();
-                docGrid.Children.Add(webView);
-                docGrid.Children.Add(progressRing);
-
-                webView.NavigationStarting += (s, e) => { progressRing.IsActive = true; progressRing.Visibility = Visibility.Visible; errorInfoBar.IsOpen = false; };
-                webView.NavigationCompleted += (s, e) =>
+                var pdfViewer = new NativePdfViewer();
+                pdfViewer.ChatRequested += (s, p) =>
                 {
-                    progressRing.IsActive = false;
-                    progressRing.Visibility = Visibility.Collapsed;
-                    if (!e.IsSuccess)
+                    var scopeArgs = new ChatScopeNavigationArgs
                     {
-                        errorInfoBar.IsOpen = true;
-                        errorInfoBar.Severity = InfoBarSeverity.Error;
-                        errorInfoBar.Title = "Document Load Failed";
-                        errorInfoBar.Message = $"Could not render PDF: {e.WebErrorStatus}.";
-                    }
+                        ScopeType = ChatScopeType.Document,
+                        ScopeId = p.ItemId,
+                        ScopeName = p.Title,
+                        ResourceDocIds = new HashSet<string> { p.ItemId }
+                    };
+                    MainWindow.Current?.Navigate(typeof(ChatPage), scopeArgs);
                 };
 
-                Grid.SetRow(docGrid, 2);
-                container.Children.Add(docGrid);
-                tab.Content = container;
-
+                tab.Content = pdfViewer;
                 LibraryTabView.TabItems.Add(tab);
-                // Select the tab FIRST so WebView2 enters the visual tree, then initialize.
                 LibraryTabView.SelectedItem = tab;
-                var fileUri = new Uri(Path.GetFullPath(paper.PdfPath)).AbsoluteUri;
-                await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, fileUri, progressRing, errorInfoBar);
+
+                await pdfViewer.LoadPdfAsync(paper.PdfPath, paper);
             }
             else
             {
+                var container = new Grid();
+                container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
                 var noPdfState = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -691,7 +587,7 @@ namespace MyResearchAssistant.Views
                 btnRow.Children.Add(arxivBtn);
                 noPdfState.Children.Add(btnRow);
 
-                Grid.SetRow(noPdfState, 2);
+                Grid.SetRow(noPdfState, 1);
                 container.Children.Add(noPdfState);
                 tab.Content = container;
 
@@ -708,6 +604,16 @@ namespace MyResearchAssistant.Views
                 cleanUrl = "https://" + cleanUrl;
             }
 
+            // Check if already open
+            foreach (var item in LibraryTabView.TabItems)
+            {
+                if (item is TabViewItem existingTab && (string)existingTab.Tag == cleanUrl)
+                {
+                    LibraryTabView.SelectedItem = existingTab;
+                    return;
+                }
+            }
+
             var tab = new TabViewItem
             {
                 Header = $"🌐 {title}",
@@ -715,110 +621,13 @@ namespace MyResearchAssistant.Views
                 IsClosable = true
             };
 
-            var container = new Grid();
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            var errorInfoBar = new InfoBar
-            {
-                IsOpen = false,
-                Severity = InfoBarSeverity.Error,
-                Margin = new Thickness(12, 4, 12, 4)
-            };
-            Grid.SetRow(errorInfoBar, 1);
-            container.Children.Add(errorInfoBar);
-
-            var navBar = new Grid { Margin = new Thickness(12, 8, 12, 8) };
-            navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            navBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var webView = new WebView2 { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
-            var progressRing = new ProgressRing { IsActive = true, Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
-            var backBtn = new Button { Content = "◀", FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
-            backBtn.Click += (s, e) => { if (webView.CanGoBack) webView.GoBack(); };
-
-            var fwdBtn = new Button { Content = "▶", FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
-            fwdBtn.Click += (s, e) => { if (webView.CanGoForward) webView.GoForward(); };
-
-            var urlField = new TextBox { Text = cleanUrl, FontSize = 11 };
-            urlField.KeyDown += (s, e) =>
-            {
-                if (e.Key == Windows.System.VirtualKey.Enter)
-                {
-                    var target = urlField.Text.Trim();
-                    if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                    {
-                        target = "https://" + target;
-                    }
-                    try { webView.CoreWebView2?.Navigate(target); } catch { }
-                }
-            };
-
-            var refreshBtn = new Button { Content = "🔄", FontSize = 11, Margin = new Thickness(4, 0, 4, 0) };
-            refreshBtn.Click += (s, e) => { try { webView.Reload(); } catch { } };
-
-            var extBtn = new Button { Content = "🌐 Browser", FontSize = 11 };
-            extBtn.Click += (s, e) =>
-            {
-                try { Process.Start(new ProcessStartInfo(urlField.Text) { UseShellExecute = true }); } catch { }
-            };
-
-            Grid.SetColumn(backBtn, 0);
-            Grid.SetColumn(fwdBtn, 1);
-            Grid.SetColumn(urlField, 2);
-            Grid.SetColumn(refreshBtn, 3);
-            Grid.SetColumn(extBtn, 4);
-
-            navBar.Children.Add(backBtn);
-            navBar.Children.Add(fwdBtn);
-            navBar.Children.Add(urlField);
-            navBar.Children.Add(refreshBtn);
-            navBar.Children.Add(extBtn);
-
-            Grid.SetRow(navBar, 0);
-            container.Children.Add(navBar);
-
-            var docGrid = new Grid();
-            docGrid.Children.Add(webView);
-            docGrid.Children.Add(progressRing);
-
-            webView.NavigationStarting += (s, e) =>
-            {
-                progressRing.IsActive = true;
-                progressRing.Visibility = Visibility.Visible;
-                errorInfoBar.IsOpen = false;
-            };
-
-            webView.NavigationCompleted += (s, e) =>
-            {
-                progressRing.IsActive = false;
-                progressRing.Visibility = Visibility.Collapsed;
-                if (webView.Source != null)
-                {
-                    urlField.Text = webView.Source.ToString();
-                }
-                if (!e.IsSuccess)
-                {
-                    errorInfoBar.IsOpen = true;
-                    errorInfoBar.Severity = InfoBarSeverity.Error;
-                    errorInfoBar.Title = "Webpage Load Failed";
-                    errorInfoBar.Message = $"Could not load page: {e.WebErrorStatus}.";
-                }
-            };
-
-            Grid.SetRow(docGrid, 2);
-            container.Children.Add(docGrid);
-            tab.Content = container;
+            var browser = new InAppWebBrowser();
+            tab.Content = browser;
 
             LibraryTabView.TabItems.Add(tab);
-            // Select the tab FIRST so WebView2 enters the visual tree, then initialize.
             LibraryTabView.SelectedItem = tab;
-            await WebView2EnvironmentService.SafeInitializeAndNavigateAsync(webView, cleanUrl, progressRing, errorInfoBar);
+
+            await browser.NavigateToUrlAsync(cleanUrl);
         }
 
         public Task OpenMetadataEditorTabAsync(PaperModel paper)

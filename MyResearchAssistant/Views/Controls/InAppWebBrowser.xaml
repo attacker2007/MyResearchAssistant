@@ -1,0 +1,118 @@
+<UserControl
+    x:Class="MyResearchAssistant.Views.Controls.InAppWebBrowser"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Browser Navigation Bar -->
+        <Border Grid.Row="0" 
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                BorderThickness="0,0,0,1" 
+                Padding="10,6,10,6">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="BackButton" Click="BackButton_Click" ToolTipService.ToolTip="Back" Padding="6,4" Margin="0,0,4,0">
+                    <FontIcon Glyph="&#xE72B;" FontSize="12" />
+                </Button>
+
+                <Button x:Name="ForwardButton" Click="ForwardButton_Click" ToolTipService.ToolTip="Forward" Padding="6,4" Margin="0,0,6,0" Grid.Column="1">
+                    <FontIcon Glyph="&#xE72A;" FontSize="12" />
+                </Button>
+
+                <!-- URL Address Box -->
+                <TextBox x:Name="UrlTextBox" PlaceholderText="Enter web URL (https://...)" 
+                         FontSize="12" Padding="8,4" KeyDown="UrlTextBox_KeyDown" Grid.Column="2" />
+
+                <!-- Refresh / Stop Button -->
+                <Button x:Name="RefreshButton" Click="RefreshButton_Click" ToolTipService.ToolTip="Refresh Page" Padding="6,4" Margin="6,0,0,0" Grid.Column="3">
+                    <FontIcon Glyph="&#xE72C;" FontSize="12" />
+                </Button>
+
+                <!-- Reader Mode Toggle -->
+                <ToggleButton x:Name="ReaderModeToggle" Click="ReaderModeToggle_Click" 
+                              ToolTipService.ToolTip="Toggle Clean Article Reader Mode" Padding="8,4" Margin="6,0,0,0" Grid.Column="4">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE8D2;" FontSize="12" />
+                        <TextBlock Text="Reader Mode" FontSize="11" />
+                    </StackPanel>
+                </ToggleButton>
+
+                <!-- Copy Link Button -->
+                <Button x:Name="CopyLinkButton" Click="CopyLinkButton_Click" ToolTipService.ToolTip="Copy Page URL" Padding="6,4" Margin="6,0,0,0" Grid.Column="5">
+                    <FontIcon Glyph="&#xE8C8;" FontSize="12" />
+                </Button>
+
+                <!-- Open in External Browser -->
+                <Button x:Name="OpenInBrowserButton" Click="OpenInBrowserButton_Click" 
+                        ToolTipService.ToolTip="Open in Default Web Browser (Edge / Chrome)" Padding="8,4" Margin="6,0,0,0" Grid.Column="6">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE774;" FontSize="12" />
+                        <TextBlock Text="Browser" FontSize="11" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Main Content Area -->
+        <Grid Grid.Row="1">
+            <!-- Web View (Direct XAML Anchor) -->
+            <WebView2 x:Name="InternalWebView" 
+                      HorizontalAlignment="Stretch" 
+                      VerticalAlignment="Stretch" 
+                      NavigationStarting="InternalWebView_NavigationStarting"
+                      NavigationCompleted="InternalWebView_NavigationCompleted" />
+
+            <!-- Clean Article Reader Mode View -->
+            <ScrollViewer x:Name="ReaderScrollViewer" 
+                          Visibility="Collapsed" 
+                          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" 
+                          Padding="32,24,32,24">
+                <StackPanel x:Name="ReaderContentPanel" MaxWidth="800" HorizontalAlignment="Center" Spacing="16">
+                    <TextBlock x:Name="ReaderTitleText" Style="{StaticResource TitleTextBlockStyle}" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ReaderMetaText" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontSize="12" />
+                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,4,0,8" />
+                    <RichTextBlock x:Name="ReaderBodyRichText" FontSize="14" LineHeight="24" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Loading Indicator -->
+            <ProgressRing x:Name="LoadingRing" IsActive="False" Width="36" Height="36" 
+                          HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+
+            <!-- Error InfoBar -->
+            <InfoBar x:Name="ErrorInfoBar" IsOpen="False" VerticalAlignment="Top" Margin="16" />
+        </Grid>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" 
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="12,4,12,4">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" Text="Ready" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" />
+                <TextBlock x:Name="SecurityBadgeText" Text="🔒 HTTPS" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Grid.Column="1" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

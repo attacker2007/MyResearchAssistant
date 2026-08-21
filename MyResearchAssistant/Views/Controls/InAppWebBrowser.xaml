@@ -79,7 +79,7 @@
         </Border>
 
         <!-- Main Content Area -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="BrowserContainerGrid" Grid.Row="1" SizeChanged="BrowserContainerGrid_SizeChanged">
             <!-- Web View (Direct XAML Anchor) -->
             <WebView2 x:Name="InternalWebView" 
                       HorizontalAlignment="Stretch" 

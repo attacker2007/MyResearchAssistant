@@ -25,9 +25,24 @@ namespace MyResearchAssistant.Views.Controls
 
         private async void InAppWebBrowser_Loaded(object sender, RoutedEventArgs e)
         {
+            if (BrowserContainerGrid.ActualWidth > 0 && BrowserContainerGrid.ActualHeight > 0)
+            {
+                InternalWebView.Width = BrowserContainerGrid.ActualWidth;
+                InternalWebView.Height = BrowserContainerGrid.ActualHeight;
+            }
+
             if (!_isWebViewInitialized)
             {
                 await EnsureBrowserReadyAsync();
+            }
+        }
+
+        private void BrowserContainerGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (e.NewSize.Width > 0 && e.NewSize.Height > 0)
+            {
+                InternalWebView.Width = e.NewSize.Width;
+                InternalWebView.Height = e.NewSize.Height;
             }
         }
 

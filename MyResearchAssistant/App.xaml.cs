@@ -62,6 +62,7 @@ public partial class App : Application
                 services.AddSingleton<IRagPipelineService, RagPipelineService>();
                 services.AddSingleton<IKnowledgeGraphService, KnowledgeGraphService>();
                 services.AddSingleton<IAssistantToolsService, AssistantToolsService>();
+                services.AddSingleton<ISourceMiniChatService, SourceMiniChatService>();
             })
             .Build();
     }

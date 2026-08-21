@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace MyResearchAssistant.Services
@@ -243,7 +244,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, OnlineLlm.BaseUrl, OnlineLlm.ApiKey, pCloudFallback, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Primary Cloud Fallback [{pCloudFallback}])*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Primary Cloud Fallback [{pCloudFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Primary Cloud Fallback ({pCloudFallback}): {result}");
                 }
@@ -255,7 +257,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, BackupOnlineBaseUrl, BackupOnlineApiKey, bCloudPrimary, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Backup Cloud Service [{bCloudPrimary}])*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Backup Cloud Service [{bCloudPrimary}]");
+                        return warning + result;
                     }
                     errors.Add($"Backup Cloud Primary ({bCloudPrimary}): {result}");
                 }
@@ -267,7 +270,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, BackupOnlineBaseUrl, BackupOnlineApiKey, bCloudFallback, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Backup Cloud Fallback [{bCloudFallback}])*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Backup Cloud Fallback [{bCloudFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Backup Cloud Fallback ({bCloudFallback}): {result}");
                 }
@@ -280,7 +284,8 @@ namespace MyResearchAssistant.Services
                     var result = await OllamaLlm.GenerateTextAsync(prompt, systemPrompt, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Local Ollama [{localPrimary}] after Cloud services failed)*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Local Ollama [{localPrimary}]");
+                        return warning + result;
                     }
                     errors.Add($"Local Primary ({localPrimary}): {result}");
                 }
@@ -293,7 +298,8 @@ namespace MyResearchAssistant.Services
                     var result = await OllamaLlm.GenerateTextAsync(prompt, systemPrompt, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Local Ollama Fallback [{localFallback}] after Cloud services failed)*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Local Ollama Fallback [{localFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Local Fallback ({localFallback}): {result}");
                 }
@@ -318,7 +324,8 @@ namespace MyResearchAssistant.Services
                     var result = await OllamaLlm.GenerateTextAsync(prompt, systemPrompt, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Fallback Local Model [{localFallback}])*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Fallback Local Model [{localFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Local Fallback ({localFallback}): {result}");
                 }
@@ -330,7 +337,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, OnlineLlm.BaseUrl, OnlineLlm.ApiKey, pCloudPrimary, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Primary Cloud Service [{pCloudPrimary}] after Local models failed)*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Primary Cloud Service [{pCloudPrimary}]");
+                        return warning + result;
                     }
                     errors.Add($"Primary Cloud ({pCloudPrimary}): {result}");
                 }
@@ -342,7 +350,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, OnlineLlm.BaseUrl, OnlineLlm.ApiKey, pCloudFallback, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Primary Cloud Fallback [{pCloudFallback}] after Local models failed)*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Primary Cloud Fallback [{pCloudFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Primary Cloud Fallback ({pCloudFallback}): {result}");
                 }
@@ -354,7 +363,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, BackupOnlineBaseUrl, BackupOnlineApiKey, bCloudPrimary, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Backup Cloud Service [{bCloudPrimary}] after Local models failed)*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Backup Cloud Service [{bCloudPrimary}]");
+                        return warning + result;
                     }
                     errors.Add($"Backup Cloud Primary ({bCloudPrimary}): {result}");
                 }
@@ -366,7 +376,8 @@ namespace MyResearchAssistant.Services
                     var result = await OnlineLlm.GenerateTextWithConfigAsync(prompt, systemPrompt, BackupOnlineBaseUrl, BackupOnlineApiKey, bCloudFallback, progressCallback);
                     if (IsSuccessResult(result))
                     {
-                        return $"*(Answered by Backup Cloud Fallback [{bCloudFallback}])*\n\n" + result;
+                        var warning = BuildFailoverBanner(errors, $"Backup Cloud Fallback [{bCloudFallback}]");
+                        return warning + result;
                     }
                     errors.Add($"Backup Cloud Fallback ({bCloudFallback}): {result}");
                 }
@@ -380,6 +391,28 @@ namespace MyResearchAssistant.Services
             }
 
             return "⚠️ **No AI Models Configured**\n\nPlease configure either a Cloud AI API Key or a Local Ollama model in ⚙️ Settings.";
+        }
+
+        private static string BuildFailoverBanner(List<string> failedErrors, string successfulProvider)
+        {
+            if (failedErrors == null || failedErrors.Count == 0) return string.Empty;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("> [!WARNING]");
+            sb.AppendLine("> **⚠️ AI Provider Failover Notice**");
+            sb.AppendLine("> The following primary AI model(s) encountered an issue and were automatically bypassed:");
+            foreach (var err in failedErrors)
+            {
+                var compact = err.Replace("\r", " ").Replace("\n", " ").Trim();
+                if (compact.Length > 120) compact = compact.Substring(0, 120) + "...";
+                sb.AppendLine($"> - ❌ *{compact}*");
+            }
+            sb.AppendLine($"> ");
+            sb.AppendLine($"> ✅ *Successfully answered via **{successfulProvider}**.*");
+            sb.AppendLine();
+            sb.AppendLine("---");
+            sb.AppendLine();
+            return sb.ToString();
         }
 
         public static string CleanAiResponse(string? rawText)

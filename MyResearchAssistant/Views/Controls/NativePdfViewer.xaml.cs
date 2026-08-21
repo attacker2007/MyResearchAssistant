@@ -38,13 +38,13 @@ namespace MyResearchAssistant.Views.Controls
         private int _currentSearchResultIndex = -1;
 
         public ObservableCollection<PdfThumbnailItem> Thumbnails { get; } = new();
-
-        public event EventHandler<PaperModel>? ChatRequested;
+        public ObservableCollection<ChatMessageModel> MiniChatMessages { get; } = new();
 
         public NativePdfViewer()
         {
             this.InitializeComponent();
             ThumbnailListView.ItemsSource = Thumbnails;
+            MiniChatListView.ItemsSource = MiniChatMessages;
         }
 
         /// <summary>
@@ -58,8 +58,10 @@ namespace MyResearchAssistant.Views.Controls
             if (paper != null)
             {
                 BibTexButton.Visibility = !string.IsNullOrWhiteSpace(paper.BibTex) ? Visibility.Visible : Visibility.Collapsed;
-                ChatButton.Visibility = Visibility.Visible;
             }
+
+            // Load isolated mini-chat for this specific paper
+            await LoadMiniChatAsync();
 
             if (!File.Exists(filePath))
             {
@@ -518,7 +520,240 @@ namespace MyResearchAssistant.Views.Controls
 
         #endregion
 
-        #region Actions (BibTeX, Chat, External)
+        #region Actions (BibTeX, Mini-Chat, External)
+
+        private string GetSourceIdentifier()
+        {
+            if (_paper != null && !string.IsNullOrWhiteSpace(_paper.ItemId))
+            {
+                return _paper.ItemId;
+            }
+            if (!string.IsNullOrWhiteSpace(_filePath))
+            {
+                return Path.GetFileName(_filePath);
+            }
+            return "unknown_source";
+        }
+
+        private async Task LoadMiniChatAsync()
+        {
+            MiniChatMessages.Clear();
+            var sourceId = GetSourceIdentifier();
+            var miniChatService = (Application.Current as App)?.Host.Services.GetService(typeof(Services.ISourceMiniChatService)) as Services.ISourceMiniChatService;
+            if (miniChatService != null)
+            {
+                var stored = await miniChatService.GetMessagesForSourceAsync(sourceId);
+                foreach (var msg in stored)
+                {
+                    MiniChatMessages.Add(msg);
+                }
+            }
+
+            if (MiniChatMessages.Count == 0)
+            {
+                var docTitle = _paper?.Title ?? Path.GetFileName(_filePath) ?? "this document";
+                MiniChatMessages.Add(new ChatMessageModel
+                {
+                    Role = "Assistant",
+                    Content = $"👋 **Source Assistant Ready**\n\nI am grounded in **{docTitle}**. Use the quick action buttons above or type any question below to inspect this document's methodology, results, or equations.",
+                    Timestamp = DateTime.Now
+                });
+            }
+        }
+
+        private void AskPaperToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (AskPaperToggle.IsChecked == true)
+            {
+                MiniChatColumn.Width = new GridLength(380);
+                MiniChatQueryBox.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                MiniChatColumn.Width = new GridLength(0);
+            }
+        }
+
+        private void CloseMiniChat_Click(object sender, RoutedEventArgs e)
+        {
+            AskPaperToggle.IsChecked = false;
+            MiniChatColumn.Width = new GridLength(0);
+        }
+
+        private async void ClearMiniChat_Click(object sender, RoutedEventArgs e)
+        {
+            MiniChatMessages.Clear();
+            var sourceId = GetSourceIdentifier();
+            var miniChatService = (Application.Current as App)?.Host.Services.GetService(typeof(Services.ISourceMiniChatService)) as Services.ISourceMiniChatService;
+            if (miniChatService != null)
+            {
+                await miniChatService.ClearMessagesAsync(sourceId);
+            }
+
+            var docTitle = _paper?.Title ?? Path.GetFileName(_filePath) ?? "this document";
+            MiniChatMessages.Add(new ChatMessageModel
+            {
+                Role = "Assistant",
+                Content = $"🧹 Chat history cleared for **{docTitle}**.",
+                Timestamp = DateTime.Now
+            });
+        }
+
+        private async void QuickChip_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string promptText)
+            {
+                if (AskPaperToggle.IsChecked != true)
+                {
+                    AskPaperToggle.IsChecked = true;
+                    MiniChatColumn.Width = new GridLength(380);
+                }
+                await SendMiniChatMessageAsync(promptText);
+            }
+        }
+
+        private async void MiniChatSendButton_Click(object sender, RoutedEventArgs e)
+        {
+            var text = MiniChatQueryBox.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                MiniChatQueryBox.Text = string.Empty;
+                await SendMiniChatMessageAsync(text);
+            }
+        }
+
+        private void MiniChatQueryBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter && !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+            {
+                e.Handled = true;
+                MiniChatSendButton_Click(this, new RoutedEventArgs());
+            }
+        }
+
+        private async Task SendMiniChatMessageAsync(string query)
+        {
+            var sourceId = GetSourceIdentifier();
+            var docTitle = _paper?.Title ?? Path.GetFileName(_filePath) ?? "Document";
+
+            var userMsg = new ChatMessageModel
+            {
+                Role = "You",
+                Content = query,
+                Timestamp = DateTime.Now
+            };
+            MiniChatMessages.Add(userMsg);
+
+            var miniChatService = (Application.Current as App)?.Host.Services.GetService(typeof(Services.ISourceMiniChatService)) as Services.ISourceMiniChatService;
+            if (miniChatService != null)
+            {
+                await miniChatService.AddMessageAsync(sourceId, userMsg);
+            }
+
+            MiniChatThinkingIndicator.Visibility = Visibility.Visible;
+            MiniChatListView.ScrollIntoView(userMsg);
+
+            try
+            {
+                var docText = await ExtractDocumentTextAsync();
+                var aiManager = (Application.Current as App)?.Host.Services.GetService(typeof(Services.AiProviderManager)) as Services.AiProviderManager;
+
+                string answer;
+                if (aiManager != null)
+                {
+                    var systemPrompt = $@"You are a precise academic research assistant analyzing ONLY the following single source document.
+DOCUMENT TITLE: {docTitle}
+DOCUMENT AUTHOR(S): {_paper?.Author ?? "Unknown"}
+DOCUMENT YEAR: {_paper?.Year.ToString() ?? "N/A"}
+
+DOCUMENT EXCERPTS / FULL TEXT:
+{docText}
+
+INSTRUCTIONS:
+1. Answer the user's question directly and concisely based strictly on the document text above.
+2. If the document describes methods, mathematical formulations, or experimental results, explain them clearly.
+3. If the answer is not mentioned in this document, state that clearly.
+4. Output clean Markdown formatting with clear section headings or bullet points.";
+
+                    answer = await aiManager.GenerateTextAsync(query, systemPrompt);
+                }
+                else
+                {
+                    answer = "⚠️ AI Provider Service is currently unavailable.";
+                }
+
+                answer = Services.AiProviderManager.CleanAiResponse(answer);
+
+                var assistantMsg = new ChatMessageModel
+                {
+                    Role = "Assistant",
+                    Content = answer,
+                    Timestamp = DateTime.Now
+                };
+
+                MiniChatMessages.Add(assistantMsg);
+                if (miniChatService != null)
+                {
+                    await miniChatService.AddMessageAsync(sourceId, assistantMsg);
+                }
+
+                MiniChatListView.ScrollIntoView(assistantMsg);
+            }
+            catch (Exception ex)
+            {
+                var errorMsg = new ChatMessageModel
+                {
+                    Role = "Assistant",
+                    Content = $"❌ **Error processing query**: {ex.Message}",
+                    Timestamp = DateTime.Now
+                };
+                MiniChatMessages.Add(errorMsg);
+            }
+            finally
+            {
+                MiniChatThinkingIndicator.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private async Task<string> ExtractDocumentTextAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_filePath) || !File.Exists(_filePath))
+            {
+                return _paper?.Abstract ?? "No document text available.";
+            }
+
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    var sb = new System.Text.StringBuilder();
+                    if (!string.IsNullOrWhiteSpace(_paper?.Abstract))
+                    {
+                        sb.AppendLine($"[ABSTRACT]: {_paper.Abstract}\n");
+                    }
+
+                    using var doc = UglyToad.PdfPig.PdfDocument.Open(_filePath);
+                    int pageCount = 0;
+                    foreach (var page in doc.GetPages())
+                    {
+                        if (pageCount++ >= 15) break; // First 15 pages is ideal for focused LLM context
+                        var text = page.Text;
+                        if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            sb.AppendLine($"--- Page {page.Number} ---");
+                            sb.AppendLine(text);
+                            if (sb.Length > 35000) break;
+                        }
+                    }
+
+                    return sb.Length > 0 ? sb.ToString() : (_paper?.Abstract ?? "No readable text in PDF.");
+                }
+                catch
+                {
+                    return _paper?.Abstract ?? "Could not extract text from PDF.";
+                }
+            });
+        }
 
         private void BibTexButton_Click(object sender, RoutedEventArgs e)
         {
@@ -531,14 +766,6 @@ namespace MyResearchAssistant.Views.Controls
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (s, ev) => { BibTexButton.Content = "📋 BibTeX"; timer.Stop(); };
                 timer.Start();
-            }
-        }
-
-        private void ChatButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_paper != null)
-            {
-                ChatRequested?.Invoke(this, _paper);
             }
         }
 

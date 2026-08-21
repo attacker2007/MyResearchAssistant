@@ -101,6 +101,8 @@ namespace MyResearchAssistant.Models
         }
 
         public bool HasCitations => Citations != null && Citations.Count > 0;
+        public string ActionLabel => IsUser ? "Prompt" : "Response";
+        public string CopyTooltip => IsUser ? "Copy prompt text to clipboard" : "Copy AI response to clipboard";
 
         public event PropertyChangedEventHandler? PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)

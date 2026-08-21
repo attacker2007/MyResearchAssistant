@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -648,6 +649,27 @@ namespace MyResearchAssistant.Views
             }
         }
 
+        private void SetInspectorStandard_Click(object sender, RoutedEventArgs e)
+        {
+            PdfViewerColumn.Width = new GridLength(450);
+            ToggleInspectorText.Text = "Hide Inspector";
+            _isInspectorVisible = true;
+        }
+
+        private void SetInspectorWide_Click(object sender, RoutedEventArgs e)
+        {
+            PdfViewerColumn.Width = new GridLength(680);
+            ToggleInspectorText.Text = "Hide Inspector";
+            _isInspectorVisible = true;
+        }
+
+        private void SetInspectorMaximize_Click(object sender, RoutedEventArgs e)
+        {
+            PdfViewerColumn.Width = new GridLength(950);
+            ToggleInspectorText.Text = "Hide Inspector";
+            _isInspectorVisible = true;
+        }
+
         private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
         {
             PdfViewerColumn.Width = new GridLength(0);
@@ -659,10 +681,110 @@ namespace MyResearchAssistant.Views
         {
             if (!_isInspectorVisible)
             {
-                PdfViewerColumn.Width = new GridLength(380);
+                PdfViewerColumn.Width = new GridLength(450);
                 ToggleInspectorText.Text = "Hide Inspector";
                 _isInspectorVisible = true;
             }
+        }
+
+        private void CopyMessageText_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is ChatMessageModel msg && !string.IsNullOrWhiteSpace(msg.Content))
+            {
+                DocumentExportService.CopyToClipboard(msg.Content);
+            }
+        }
+
+        private async void ExportMessageTxt_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is ChatMessageModel msg && !string.IsNullOrWhiteSpace(msg.Content))
+            {
+                var role = msg.IsUser ? "Prompt" : "Response";
+                var defaultName = $"{role}_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+                await DocumentExportService.ExportToTxtAsync(msg.Content, defaultName);
+            }
+        }
+
+        private async void ExportMessageDocx_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is ChatMessageModel msg && !string.IsNullOrWhiteSpace(msg.Content))
+            {
+                var role = msg.IsUser ? "User Prompt" : "Research Assistant Response";
+                var defaultName = $"{msg.Role}_{DateTime.Now:yyyyMMdd_HHmmss}.docx";
+                await DocumentExportService.ExportToWordDocxAsync(role, msg.Content, defaultName);
+            }
+        }
+
+        private async void ExportChatToWord_Click(object sender, RoutedEventArgs e)
+        {
+            if (Messages == null || Messages.Count == 0) return;
+
+            var sb = new StringBuilder();
+            foreach (var m in Messages)
+            {
+                var speaker = m.IsUser ? "👤 User Prompt" : "🤖 Research Assistant";
+                sb.AppendLine($"### {speaker} ({m.FormattedTime})");
+                sb.AppendLine(m.Content);
+                if (m.Citations != null && m.Citations.Count > 0)
+                {
+                    sb.AppendLine("\n**Cited Sources:**");
+                    foreach (var c in m.Citations)
+                    {
+                        sb.AppendLine($"- {c}");
+                    }
+                }
+                sb.AppendLine("\n---\n");
+            }
+
+            var title = string.IsNullOrWhiteSpace(_activeSession?.Title) ? "Research Conversation" : _activeSession.Title;
+            var defaultName = $"Research_Chat_{DateTime.Now:yyyyMMdd_HHmmss}.docx";
+            await DocumentExportService.ExportToWordDocxAsync(title, sb.ToString(), defaultName);
+        }
+
+        private async void ExportChatToTxt_Click(object sender, RoutedEventArgs e)
+        {
+            if (Messages == null || Messages.Count == 0) return;
+
+            var sb = new StringBuilder();
+            var title = string.IsNullOrWhiteSpace(_activeSession?.Title) ? "Research Conversation" : _activeSession.Title;
+            sb.AppendLine($"=== {title.ToUpperInvariant()} ===");
+            sb.AppendLine($"Exported on {DateTime.Now:F}\n");
+
+            foreach (var m in Messages)
+            {
+                var speaker = m.IsUser ? "[USER PROMPT]" : "[RESEARCH ASSISTANT]";
+                sb.AppendLine($"{speaker} - {m.FormattedTime}");
+                sb.AppendLine(new string('-', 40));
+                sb.AppendLine(m.Content);
+                if (m.Citations != null && m.Citations.Count > 0)
+                {
+                    sb.AppendLine("\nCited Sources:");
+                    foreach (var c in m.Citations)
+                    {
+                        sb.AppendLine($"  * {c}");
+                    }
+                }
+                sb.AppendLine("\n");
+            }
+
+            var defaultName = $"Research_Chat_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+            await DocumentExportService.ExportToTxtAsync(sb.ToString(), defaultName);
+        }
+
+        private void CopyEntireChat_Click(object sender, RoutedEventArgs e)
+        {
+            if (Messages == null || Messages.Count == 0) return;
+
+            var sb = new StringBuilder();
+            foreach (var m in Messages)
+            {
+                var speaker = m.IsUser ? "User" : "Assistant";
+                sb.AppendLine($"[{speaker}]:");
+                sb.AppendLine(m.Content);
+                sb.AppendLine();
+            }
+
+            DocumentExportService.CopyToClipboard(sb.ToString().Trim());
         }
 
         private async void DocTabView_AddTabButtonClick(TabView sender, object args)

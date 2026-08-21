@@ -61,21 +61,88 @@ namespace MyResearchAssistant.Services
             string codeLanguage = "code";
             var codeBlockBuilder = new StringBuilder();
 
+            bool inMathBlock = false;
+            var mathBlockBuilder = new StringBuilder();
+
             int i = 0;
             while (i < lines.Length)
             {
                 var rawLine = lines[i];
                 var trimmedLine = rawLine.Trim();
 
-                // 1. Code block delimiter
+                // 1. Math Block Delimiters ($$ or \[ or \begin{equation} or \begin{align})
+                if (inMathBlock)
+                {
+                    if (trimmedLine.EndsWith("$$") || trimmedLine.EndsWith(@"\]") || trimmedLine.StartsWith(@"\end{equation}") || trimmedLine.StartsWith(@"\end{align}"))
+                    {
+                        var mathEnd = trimmedLine.TrimEnd('$', '\\', ']');
+                        if (!string.IsNullOrWhiteSpace(mathEnd) && !trimmedLine.StartsWith(@"\end{"))
+                        {
+                            mathBlockBuilder.AppendLine(mathEnd);
+                        }
+                        var mathCard = LatexMathHelper.CreateDisplayMathCard(mathBlockBuilder.ToString().Trim());
+                        var p = new Paragraph { Margin = new Thickness(0, 6, 0, 8) };
+                        p.Inlines.Add(new InlineUIContainer { Child = mathCard });
+                        richText.Blocks.Add(p);
+
+                        mathBlockBuilder.Clear();
+                        inMathBlock = false;
+                    }
+                    else
+                    {
+                        mathBlockBuilder.AppendLine(rawLine);
+                    }
+                    i++;
+                    continue;
+                }
+
+                // Single line $$...$$ or \[...\]
+                if ((trimmedLine.StartsWith("$$") && trimmedLine.EndsWith("$$") && trimmedLine.Length > 2) ||
+                    (trimmedLine.StartsWith(@"\[") && trimmedLine.EndsWith(@"\]") && trimmedLine.Length > 2))
+                {
+                    currentParagraph = null;
+                    var mathCard = LatexMathHelper.CreateDisplayMathCard(trimmedLine);
+                    var p = new Paragraph { Margin = new Thickness(0, 6, 0, 8) };
+                    p.Inlines.Add(new InlineUIContainer { Child = mathCard });
+                    richText.Blocks.Add(p);
+                    i++;
+                    continue;
+                }
+
+                // Multi-line $$ or \[ start
+                if (trimmedLine == "$$" || trimmedLine == @"\[" || trimmedLine.StartsWith(@"\begin{equation}") || trimmedLine.StartsWith(@"\begin{align}"))
+                {
+                    currentParagraph = null;
+                    inMathBlock = true;
+                    mathBlockBuilder.Clear();
+                    if (trimmedLine != "$$" && trimmedLine != @"\[")
+                    {
+                        mathBlockBuilder.AppendLine(rawLine);
+                    }
+                    i++;
+                    continue;
+                }
+
+                // 2. Code block delimiter
                 if (trimmedLine.StartsWith("```"))
                 {
                     if (inCodeBlock)
                     {
                         // Finish code block
-                        var codeContainer = CreateCodeBlockCard(codeBlockBuilder.ToString().TrimEnd(), codeLanguage);
+                        FrameworkElement container;
+                        if (codeLanguage.Equals("latex", StringComparison.OrdinalIgnoreCase) ||
+                            codeLanguage.Equals("math", StringComparison.OrdinalIgnoreCase) ||
+                            codeLanguage.Equals("tex", StringComparison.OrdinalIgnoreCase))
+                        {
+                            container = LatexMathHelper.CreateDisplayMathCard(codeBlockBuilder.ToString().Trim());
+                        }
+                        else
+                        {
+                            container = CreateCodeBlockCard(codeBlockBuilder.ToString().TrimEnd(), codeLanguage);
+                        }
+
                         var p = new Paragraph { Margin = new Thickness(0, 6, 0, 8) };
-                        p.Inlines.Add(new InlineUIContainer { Child = codeContainer });
+                        p.Inlines.Add(new InlineUIContainer { Child = container });
                         richText.Blocks.Add(p);
 
                         codeBlockBuilder.Clear();
@@ -99,7 +166,7 @@ namespace MyResearchAssistant.Services
                     continue;
                 }
 
-                // 2. Blank lines
+                // 3. Blank lines
                 if (string.IsNullOrWhiteSpace(trimmedLine))
                 {
                     currentParagraph = null;
@@ -624,19 +691,32 @@ namespace MyResearchAssistant.Services
             // 3. Italic: *...* or _..._
             // 4. Strikethrough: ~~...~~
             // 5. Inline Code: `...`
-            // 6. Source citation: [Source X: ...] or [Source X] or [Paper X]
-            // 7. Markdown Link: [Title](url)
-            // 8. Auto-URL: https://... or http://...
-            var pattern = @"(\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|`[^`]+`|\[(?:Source|Doc|Paper)\s+[^\]]+\]|\[[^\]]+\]\([^\)]+\)|https?:\/\/[^\s\)\>]+)";
+            // 6. Inline LaTeX: \(...\) or $...$
+            // 7. Source citation: [Source X: ...] or [Source X] or [Paper X]
+            // 8. Markdown Link: [Title](url)
+            // 9. Auto-URL: https://... or http://...
+            var pattern = @"(\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|`[^`]+`|\\\(.+?\\\)|(?<!\\|\d)\$(?!\s)(?:[^$\n\\]|\\.)+?(?<!\s)\$(?!\d)|\[(?:Source|Doc|Paper)\s+[^\]]+\]|\[[^\]]+\]\([^\)]+\)|https?:\/\/[^\s\)\>]+)";
             var parts = Regex.Split(text, pattern);
 
             foreach (var part in parts)
             {
                 if (string.IsNullOrEmpty(part)) continue;
 
+                // Inline LaTeX with \(...\)
+                if (part.StartsWith(@"\(") && part.EndsWith(@"\)") && part.Length >= 4)
+                {
+                    var mathSpan = LatexMathHelper.CreateInlineMathSpan(part);
+                    paragraph.Inlines.Add(mathSpan);
+                }
+                // Inline LaTeX with $...$
+                else if (part.StartsWith("$") && part.EndsWith("$") && part.Length >= 2)
+                {
+                    var mathSpan = LatexMathHelper.CreateInlineMathSpan(part);
+                    paragraph.Inlines.Add(mathSpan);
+                }
                 // Bold Italic (***text*** or ___text___)
-                if ((part.StartsWith("***") && part.EndsWith("***") && part.Length >= 6) ||
-                    (part.StartsWith("___") && part.EndsWith("___") && part.Length >= 6))
+                else if ((part.StartsWith("***") && part.EndsWith("***") && part.Length >= 6) ||
+                         (part.StartsWith("___") && part.EndsWith("___") && part.Length >= 6))
                 {
                     var bold = new Bold();
                     var italic = new Italic();
@@ -748,7 +828,11 @@ namespace MyResearchAssistant.Services
                 // Regular text
                 else
                 {
-                    paragraph.Inlines.Add(new Run { Text = part });
+                    var formatted = (part.Contains('\\') && (part.Contains(@"\alpha") || part.Contains(@"\beta") || part.Contains(@"\gamma") || part.Contains(@"\theta") || part.Contains(@"\lambda") || part.Contains(@"\sigma") || part.Contains(@"\pm") || part.Contains(@"\approx") || part.Contains(@"\le") || part.Contains(@"\ge") || part.Contains(@"\neq") || part.Contains(@"\times") || part.Contains(@"\int") || part.Contains(@"\sum") || part.Contains(@"\infty") || part.Contains(@"\partial") || part.Contains(@"\nabla") || part.Contains(@"\frac") || part.Contains(@"\sqrt")))
+                        ? LatexMathHelper.FormatLatexToUnicode(part)
+                        : part;
+
+                    paragraph.Inlines.Add(new Run { Text = formatted });
                 }
             }
         }

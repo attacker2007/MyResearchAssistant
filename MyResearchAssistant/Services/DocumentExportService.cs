@@ -245,6 +245,12 @@ namespace MyResearchAssistant.Services
       </w:pPr>
     </w:p>");
                 }
+                // Display Math Equations ($$...$$ or \[...\])
+                else if ((trimmed.StartsWith("$$") && trimmed.EndsWith("$$") && trimmed.Length > 2) ||
+                         (trimmed.StartsWith(@"\[") && trimmed.EndsWith(@"\]") && trimmed.Length > 2))
+                {
+                    bodyXml.Append(CreateMathParagraph(trimmed));
+                }
                 // Standard Paragraph
                 else
                 {
@@ -418,19 +424,53 @@ namespace MyResearchAssistant.Services
     </w:p>";
         }
 
+        private static string CreateMathParagraph(string rawLatex)
+        {
+            var formatted = LatexMathHelper.FormatLatexToUnicode(rawLatex);
+            return $@"
+    <w:p>
+      <w:pPr>
+        <w:jc w:val=""center""/>
+        <w:spacing w:before=""160"" w:after=""160""/>
+        <w:pBdr>
+          <w:top w:val=""single"" w:sz=""4"" w:space=""6"" w:color=""E2E8F0""/>
+          <w:bottom w:val=""single"" w:sz=""4"" w:space=""6"" w:color=""E2E8F0""/>
+        </w:pBdr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii=""Cambria Math"" w:hAnsi=""Cambria Math""/>
+          <w:sz w:val=""26""/>
+          <w:color w:val=""1A202C""/>
+        </w:rPr>
+        <w:t>{SecurityElement.Escape(formatted)}</w:t>
+      </w:r>
+    </w:p>";
+        }
+
         private static List<FormattedRun> ParseFormattedRuns(string text)
         {
             var list = new List<FormattedRun>();
             if (string.IsNullOrEmpty(text)) return list;
 
-            var pattern = @"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[Source \d+:[^\]]+\])";
+            var pattern = @"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\\\(.+?\\\)|(?<!\\|\d)\$(?!\s)(?:[^$\n\\]|\\.)+?(?<!\s)\$(?!\d)|\[(?:Source|Doc|Paper)\s+[^\]]+\])";
             var parts = Regex.Split(text, pattern);
 
             foreach (var part in parts)
             {
                 if (string.IsNullOrEmpty(part)) continue;
 
-                if (part.StartsWith("**") && part.EndsWith("**") && part.Length > 4)
+                if (part.StartsWith(@"\(") && part.EndsWith(@"\)") && part.Length >= 4)
+                {
+                    var math = LatexMathHelper.FormatLatexToUnicode(part);
+                    list.Add(new FormattedRun { Text = $" {math} ", IsItalic = true, Color = "1A365D" });
+                }
+                else if (part.StartsWith("$") && part.EndsWith("$") && part.Length >= 2)
+                {
+                    var math = LatexMathHelper.FormatLatexToUnicode(part);
+                    list.Add(new FormattedRun { Text = $" {math} ", IsItalic = true, Color = "1A365D" });
+                }
+                else if (part.StartsWith("**") && part.EndsWith("**") && part.Length > 4)
                 {
                     list.Add(new FormattedRun { Text = part.Substring(2, part.Length - 4), IsBold = true });
                 }
@@ -442,13 +482,17 @@ namespace MyResearchAssistant.Services
                 {
                     list.Add(new FormattedRun { Text = part.Substring(1, part.Length - 2), Color = "805AD5" });
                 }
-                else if (part.StartsWith("[Source") && part.EndsWith("]"))
+                else if ((part.StartsWith("[Source") || part.StartsWith("[Doc") || part.StartsWith("[Paper")) && part.EndsWith("]"))
                 {
                     list.Add(new FormattedRun { Text = part, IsBold = true, Color = "2B6CB0" });
                 }
                 else
                 {
-                    list.Add(new FormattedRun { Text = part });
+                    var formattedText = (part.Contains('\\') && (part.Contains(@"\alpha") || part.Contains(@"\beta") || part.Contains(@"\sigma") || part.Contains(@"\pm") || part.Contains(@"\int") || part.Contains(@"\sum") || part.Contains(@"\infty") || part.Contains(@"\frac") || part.Contains(@"\sqrt")))
+                        ? LatexMathHelper.FormatLatexToUnicode(part)
+                        : part;
+
+                    list.Add(new FormattedRun { Text = formattedText });
                 }
             }
 

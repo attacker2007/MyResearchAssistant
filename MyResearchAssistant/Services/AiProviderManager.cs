@@ -397,22 +397,25 @@ namespace MyResearchAssistant.Services
         {
             if (failedErrors == null || failedErrors.Count == 0) return string.Empty;
 
-            var sb = new StringBuilder();
-            sb.AppendLine("> [!WARNING]");
-            sb.AppendLine("> **⚠️ AI Provider Failover Notice**");
-            sb.AppendLine("> The following primary AI model(s) encountered an issue and were automatically bypassed:");
+            var failedNames = new List<string>();
             foreach (var err in failedErrors)
             {
-                var compact = err.Replace("\r", " ").Replace("\n", " ").Trim();
-                if (compact.Length > 120) compact = compact.Substring(0, 120) + "...";
-                sb.AppendLine($"> - ❌ *{compact}*");
+                var match = System.Text.RegularExpressions.Regex.Match(err, @"\(([^)]+)\)");
+                if (match.Success)
+                {
+                    var name = match.Groups[1].Value;
+                    if (name.Contains("/")) name = name.Substring(name.LastIndexOf('/') + 1);
+                    failedNames.Add($"*{name}*");
+                }
+                else
+                {
+                    var prefix = err.Split(':')[0].Trim();
+                    failedNames.Add(prefix);
+                }
             }
-            sb.AppendLine($"> ");
-            sb.AppendLine($"> ✅ *Successfully answered via **{successfulProvider}**.*");
-            sb.AppendLine();
-            sb.AppendLine("---");
-            sb.AppendLine();
-            return sb.ToString();
+
+            var failedListStr = string.Join(", ", failedNames.Distinct());
+            return $"> ⚠️ **Failover Notice**: {failedListStr} failed or timed out. Answered via **{successfulProvider}**.\n\n";
         }
 
         public static string CleanAiResponse(string? rawText)

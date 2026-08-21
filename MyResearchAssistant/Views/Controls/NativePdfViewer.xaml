@@ -27,7 +27,7 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
                 BorderThickness="0,0,0,1" 
                 Padding="6,6,6,6">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" 
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" 
                           HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
                 <Grid Margin="0,0,6,0">
                     <Grid.ColumnDefinitions>
@@ -236,6 +236,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Header -->
@@ -258,8 +259,9 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Fast Research Action Chips -->
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+                    <!-- Fast Research Action Chips (Clean, no visible scrollbar) -->
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" 
+                                  HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                             <Button Click="QuickChip_Click" Tag="Summarize this paper's core research objectives, key contributions, and conclusions in 3 concise paragraphs." Padding="6,3" FontSize="10" CornerRadius="4">
                                 <TextBlock Text="📌 Summarize" FontSize="10"/>
@@ -280,7 +282,7 @@
                     </ScrollViewer>
 
                     <!-- Messages List -->
-                    <ListView x:Name="MiniChatListView" Grid.Row="2" SelectionMode="None" Padding="0,0,0,6">
+                    <ListView x:Name="MiniChatListView" Grid.Row="2" SelectionMode="None" Padding="0,0,0,4">
                         <ListView.ItemTemplate>
                             <DataTemplate>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
@@ -302,8 +304,8 @@
                         </ListView.ItemTemplate>
                     </ListView>
 
-                    <!-- Thinking Spinner -->
-                    <Border x:Name="MiniChatThinkingIndicator" Grid.Row="2" Visibility="Collapsed" VerticalAlignment="Bottom"
+                    <!-- Thinking Spinner (Cleanly placed in Row 3 beneath prompts) -->
+                    <Border x:Name="MiniChatThinkingIndicator" Grid.Row="3" Visibility="Collapsed"
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -313,7 +315,7 @@
                     </Border>
 
                     <!-- Query Input -->
-                    <Grid Grid.Row="3" Margin="0,4,0,0">
+                    <Grid Grid.Row="4" Margin="0,2,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>

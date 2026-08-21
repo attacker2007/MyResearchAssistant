@@ -38,7 +38,7 @@ namespace MyResearchAssistant.Services
                 return "⚠️ **Cloud AI API Key Required**\n\nTo use the API-based research assistant, please enter your API key in **⚙️ Settings > Online Cloud Model** (OpenRouter, DeepSeek, Google Gemini, or OpenAI API key).";
             }
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
 
             try
             {
@@ -114,7 +114,7 @@ namespace MyResearchAssistant.Services
             }
             catch (OperationCanceledException)
             {
-                return "⏱️ **Request Timed Out**: The online AI model took longer than 2 minutes to respond. Please check your internet connection or switch to a faster model like Gemini 2.0 Flash in Settings.";
+                return "⏱️ **Request Timed Out**: The online AI model took longer than 10 minutes to respond. Please check your network connection or switch to a faster model.";
             }
             catch (Exception ex)
             {

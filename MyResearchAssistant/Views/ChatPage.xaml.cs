@@ -70,6 +70,7 @@ namespace MyResearchAssistant.Views
             _isInspectorVisible = false;
 
             this.Loaded += ChatPage_Loaded;
+            this.Unloaded += (s, e) => MainWindow.Current?.SetNavPaneVisible(true);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -637,22 +638,21 @@ namespace MyResearchAssistant.Views
         {
             if (_isInspectorVisible)
             {
-                PdfViewerColumn.Width = new GridLength(0);
-                ToggleInspectorText.Text = "Show Inspector";
-                _isInspectorVisible = false;
+                CloseInspectorButton_Click(sender, e);
             }
             else
             {
-                var targetWidth = this.ActualWidth > 700 ? Math.Min(450.0, Math.Max(320.0, (this.ActualWidth - 250) * 0.38)) : 380.0;
-                PdfViewerColumn.Width = new GridLength(targetWidth);
-                ToggleInspectorText.Text = "Hide Inspector";
-                _isInspectorVisible = true;
+                SetInspectorStandard_Click(sender, e);
             }
         }
 
         private void SetInspectorStandard_Click(object sender, RoutedEventArgs e)
         {
-            var targetWidth = this.ActualWidth > 700 ? Math.Min(450.0, Math.Max(320.0, (this.ActualWidth - 250) * 0.38)) : 380.0;
+            // Standard: 25% of screen width, restore sidebars
+            SessionsColumn.Width = new GridLength(230);
+            MainWindow.Current?.SetNavPaneVisible(true);
+
+            var targetWidth = this.ActualWidth > 600 ? Math.Max(260.0, this.ActualWidth * 0.25) : 300.0;
             PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
@@ -660,7 +660,11 @@ namespace MyResearchAssistant.Views
 
         private void SetInspectorWide_Click(object sender, RoutedEventArgs e)
         {
-            var targetWidth = this.ActualWidth > 700 ? Math.Max(380.0, (this.ActualWidth - 250) * 0.50) : 480.0;
+            // Wide: 45% of screen width, restore sidebars
+            SessionsColumn.Width = new GridLength(230);
+            MainWindow.Current?.SetNavPaneVisible(true);
+
+            var targetWidth = this.ActualWidth > 600 ? Math.Max(380.0, this.ActualWidth * 0.45) : 420.0;
             PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
@@ -668,7 +672,11 @@ namespace MyResearchAssistant.Views
 
         private void SetInspectorMaximize_Click(object sender, RoutedEventArgs e)
         {
-            var targetWidth = this.ActualWidth > 700 ? Math.Max(420.0, (this.ActualWidth - 250) * 0.70) : 580.0;
+            // Maximize: 60% of screen width, hides left navbar & sessions sidebar for focused reading
+            SessionsColumn.Width = new GridLength(0);
+            MainWindow.Current?.SetNavPaneVisible(false);
+
+            var targetWidth = this.ActualWidth > 600 ? Math.Max(460.0, this.ActualWidth * 0.60) : 550.0;
             PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
@@ -677,6 +685,8 @@ namespace MyResearchAssistant.Views
         private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
         {
             PdfViewerColumn.Width = new GridLength(0);
+            SessionsColumn.Width = new GridLength(230);
+            MainWindow.Current?.SetNavPaneVisible(true);
             ToggleInspectorText.Text = "Show Inspector";
             _isInspectorVisible = false;
         }
@@ -685,9 +695,7 @@ namespace MyResearchAssistant.Views
         {
             if (!_isInspectorVisible)
             {
-                PdfViewerColumn.Width = new GridLength(450);
-                ToggleInspectorText.Text = "Hide Inspector";
-                _isInspectorVisible = true;
+                SetInspectorStandard_Click(this, new RoutedEventArgs());
             }
         }
 

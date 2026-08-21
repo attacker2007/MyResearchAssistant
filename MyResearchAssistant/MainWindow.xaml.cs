@@ -35,6 +35,11 @@ public sealed partial class MainWindow : Window
             NavView.SelectedItem = NavView.SettingsItem;
     }
 
+    public void SetNavPaneVisible(bool visible)
+    {
+        NavView.IsPaneVisible = visible;
+    }
+
     private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.IsSettingsInvoked)

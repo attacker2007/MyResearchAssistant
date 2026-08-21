@@ -40,6 +40,8 @@ namespace MyResearchAssistant.Views.Controls
         public ObservableCollection<PdfThumbnailItem> Thumbnails { get; } = new();
         public ObservableCollection<ChatMessageModel> MiniChatMessages { get; } = new();
 
+        public event EventHandler<PaperModel>? ChatRequested;
+
         public NativePdfViewer()
         {
             this.InitializeComponent();

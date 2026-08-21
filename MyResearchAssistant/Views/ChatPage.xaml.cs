@@ -643,7 +643,8 @@ namespace MyResearchAssistant.Views
             }
             else
             {
-                PdfViewerColumn.Width = new GridLength(380);
+                var targetWidth = this.ActualWidth > 700 ? Math.Min(450.0, Math.Max(320.0, (this.ActualWidth - 250) * 0.38)) : 380.0;
+                PdfViewerColumn.Width = new GridLength(targetWidth);
                 ToggleInspectorText.Text = "Hide Inspector";
                 _isInspectorVisible = true;
             }
@@ -651,21 +652,24 @@ namespace MyResearchAssistant.Views
 
         private void SetInspectorStandard_Click(object sender, RoutedEventArgs e)
         {
-            PdfViewerColumn.Width = new GridLength(450);
+            var targetWidth = this.ActualWidth > 700 ? Math.Min(450.0, Math.Max(320.0, (this.ActualWidth - 250) * 0.38)) : 380.0;
+            PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
         }
 
         private void SetInspectorWide_Click(object sender, RoutedEventArgs e)
         {
-            PdfViewerColumn.Width = new GridLength(680);
+            var targetWidth = this.ActualWidth > 700 ? Math.Max(380.0, (this.ActualWidth - 250) * 0.50) : 480.0;
+            PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
         }
 
         private void SetInspectorMaximize_Click(object sender, RoutedEventArgs e)
         {
-            PdfViewerColumn.Width = new GridLength(950);
+            var targetWidth = this.ActualWidth > 700 ? Math.Max(420.0, (this.ActualWidth - 250) * 0.70) : 580.0;
+            PdfViewerColumn.Width = new GridLength(targetWidth);
             ToggleInspectorText.Text = "Hide Inspector";
             _isInspectorVisible = true;
         }

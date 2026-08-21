@@ -12,9 +12,9 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="230" />
             <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" MinWidth="380" />
+            <ColumnDefinition Width="*" MinWidth="240" />
             <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="440" x:Name="PdfViewerColumn"/>
+            <ColumnDefinition Width="450" MinWidth="0" x:Name="PdfViewerColumn"/>
         </Grid.ColumnDefinitions>
 
         <!-- Left Pane: Chat Sessions History -->
@@ -394,9 +394,9 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="8" Grid.Column="0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
                         <FontIcon Glyph="&#xE8A5;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="Document &amp; Citation Workspace" FontWeight="Bold" FontSize="13"/>
+                        <TextBlock Text="Document &amp; Citation Workspace" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                     </StackPanel>
                     
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">

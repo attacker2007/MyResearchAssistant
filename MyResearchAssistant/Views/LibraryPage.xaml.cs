@@ -506,7 +506,11 @@ namespace MyResearchAssistant.Views
             // Document Canvas (Native PDF Viewer or Missing File Fallback)
             if (!string.IsNullOrWhiteSpace(paper.PdfPath) && File.Exists(paper.PdfPath))
             {
-                var pdfViewer = new NativePdfViewer();
+                var pdfViewer = new NativePdfViewer
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
                 pdfViewer.ChatRequested += (s, p) =>
                 {
                     var scopeArgs = new ChatScopeNavigationArgs
@@ -621,7 +625,11 @@ namespace MyResearchAssistant.Views
                 IsClosable = true
             };
 
-            var browser = new InAppWebBrowser();
+            var browser = new InAppWebBrowser
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
             tab.Content = browser;
 
             LibraryTabView.TabItems.Add(tab);

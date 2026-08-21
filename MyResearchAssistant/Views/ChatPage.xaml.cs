@@ -820,7 +820,11 @@ namespace MyResearchAssistant.Views
 
                 if (File.Exists(resolvedPdfPath))
                 {
-                    var pdfViewer = new NativePdfViewer();
+                    var pdfViewer = new NativePdfViewer
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        VerticalAlignment = VerticalAlignment.Stretch
+                    };
                     tab.Content = pdfViewer;
 
                     DocTabView.TabItems.Add(tab);
@@ -882,7 +886,11 @@ namespace MyResearchAssistant.Views
                     cleanUrl = "https://" + cleanUrl;
                 }
 
-                var browser = new InAppWebBrowser();
+                var browser = new InAppWebBrowser
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
                 tab.Content = browser;
 
                 DocTabView.TabItems.Add(tab);

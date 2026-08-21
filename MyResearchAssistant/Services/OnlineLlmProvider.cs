@@ -38,7 +38,7 @@ namespace MyResearchAssistant.Services
                 return "⚠️ **Cloud AI API Key Required**\n\nTo use the API-based research assistant, please enter your API key in **⚙️ Settings > Online Cloud Model** (OpenRouter, DeepSeek, Google Gemini, or OpenAI API key).";
             }
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
 
             try
             {
@@ -58,7 +58,7 @@ namespace MyResearchAssistant.Services
                     model = activeModel,
                     messages = messages,
                     temperature = 0.6,
-                    max_tokens = 4096
+                    max_tokens = 16384
                 };
 
                 var json = JsonSerializer.Serialize(requestBody);

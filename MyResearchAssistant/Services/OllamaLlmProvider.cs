@@ -43,7 +43,8 @@ namespace MyResearchAssistant.Services
                     stream = false,
                     options = new
                     {
-                        num_ctx = 16384 // Increased from 4096 to support 20 RAG chunks + paper abstracts
+                        num_ctx = 32768,
+                        num_predict = 16384
                     }
                 };
 

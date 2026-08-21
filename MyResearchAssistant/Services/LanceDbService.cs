@@ -171,8 +171,12 @@ namespace MyResearchAssistant.Services
                 }
                 catch { }
 
-                // High-speed instant keyword vector matching fallback (<1ms)
-                return SearchByKeywordFast(string.Empty, limit, allowedDocIds);
+                // Diverse multi-document fallback (<1ms)
+                return candidateChunks
+                    .GroupBy(c => c.DocumentId)
+                    .SelectMany(g => g.Take(2))
+                    .Take(limit)
+                    .ToList();
             }
         }
 
@@ -198,7 +202,14 @@ namespace MyResearchAssistant.Services
 
                 if (candidateChunks.Count == 0) return new List<TextChunk>();
 
-                if (string.IsNullOrWhiteSpace(queryText)) return candidateChunks.Take(limit).ToList();
+                if (string.IsNullOrWhiteSpace(queryText))
+                {
+                    return candidateChunks
+                        .GroupBy(c => c.DocumentId)
+                        .SelectMany(g => g.Take(2))
+                        .Take(limit)
+                        .ToList();
+                }
 
                 var queryTerms = Regex.Matches(queryText.ToLowerInvariant(), @"\w+")
                     .Select(m => m.Value)
@@ -208,7 +219,11 @@ namespace MyResearchAssistant.Services
 
                 if (queryTerms.Count == 0)
                 {
-                    return candidateChunks.Take(limit).ToList();
+                    return candidateChunks
+                        .GroupBy(c => c.DocumentId)
+                        .SelectMany(g => g.Take(2))
+                        .Take(limit)
+                        .ToList();
                 }
 
                 var scored = candidateChunks
@@ -234,7 +249,13 @@ namespace MyResearchAssistant.Services
                     .Select(x => x.Chunk)
                     .ToList();
 
-                return scored.Count > 0 ? scored : candidateChunks.Take(limit).ToList();
+                return scored.Count > 0 
+                    ? scored 
+                    : candidateChunks
+                        .GroupBy(c => c.DocumentId)
+                        .SelectMany(g => g.Take(2))
+                        .Take(limit)
+                        .ToList();
             }
         }
 

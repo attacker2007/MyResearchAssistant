@@ -500,7 +500,11 @@ namespace MyResearchAssistant.Views
             {
                 Header = $"📄 {paper.Title}",
                 Tag = paper.ItemId,
-                IsClosable = true
+                IsClosable = true,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
+                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
             };
 
             // Document Canvas (Native PDF Viewer or Missing File Fallback)
@@ -508,8 +512,8 @@ namespace MyResearchAssistant.Views
             {
                 var pdfViewer = new NativePdfViewer
                 {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
+                    HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
                 };
                 pdfViewer.ChatRequested += (s, p) =>
                 {
@@ -531,27 +535,31 @@ namespace MyResearchAssistant.Views
             }
             else
             {
-                var container = new Grid();
+                var container = new Grid
+                {
+                    HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
+                };
                 container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
                 var noPdfState = new StackPanel
                 {
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                    HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
                     Spacing = 12,
                     Padding = new Thickness(24),
                     MaxWidth = 600
                 };
-                noPdfState.Children.Add(new FontIcon { Glyph = "\uE7BA", FontSize = 44, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemControlPageTextBaseMediumBrush"], HorizontalAlignment = HorizontalAlignment.Center });
-                noPdfState.Children.Add(new TextBlock { Text = !string.IsNullOrWhiteSpace(paper.PdfPath) ? "Local PDF file was moved or not found at path." : "No local PDF file attached to this paper entry.", FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center });
+                noPdfState.Children.Add(new FontIcon { Glyph = "\uE7BA", FontSize = 44, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemControlPageTextBaseMediumBrush"], HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center });
+                noPdfState.Children.Add(new TextBlock { Text = !string.IsNullOrWhiteSpace(paper.PdfPath) ? "Local PDF file was moved or not found at path." : "No local PDF file attached to this paper entry.", FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontSize = 15, HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center });
                 
                 if (!string.IsNullOrWhiteSpace(paper.Abstract))
                 {
                     noPdfState.Children.Add(new TextBlock { Text = paper.Abstract, TextWrapping = TextWrapping.Wrap, MaxHeight = 150, TextAlignment = TextAlignment.Center, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemControlPageTextBaseMediumBrush"] });
                 }
 
-                var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+                var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
                 
                 // Locate File button
                 var locateBtn = new Button { Content = "📁 Locate Local PDF", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
@@ -622,13 +630,17 @@ namespace MyResearchAssistant.Views
             {
                 Header = $"🌐 {title}",
                 Tag = cleanUrl,
-                IsClosable = true
+                IsClosable = true,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
+                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
             };
 
             var browser = new InAppWebBrowser
             {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
             };
             tab.Content = browser;
 

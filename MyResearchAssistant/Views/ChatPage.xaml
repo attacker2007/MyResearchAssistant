@@ -361,7 +361,11 @@
                 <TabView x:Name="DocTabView" Grid.Row="1" 
                          AddTabButtonClick="DocTabView_AddTabButtonClick" 
                          TabCloseRequested="DocTabView_TabCloseRequested"
-                         IsAddTabButtonVisible="True">
+                         IsAddTabButtonVisible="True"
+                         HorizontalAlignment="Stretch"
+                         VerticalAlignment="Stretch"
+                         HorizontalContentAlignment="Stretch"
+                         VerticalContentAlignment="Stretch">
                     <TabView.TabItems>
                         <!-- Default Tab 1: Citations & BibTeX Formatter -->
                         <TabViewItem Header="📑 Citations &amp; BibTeX" IsClosable="False">

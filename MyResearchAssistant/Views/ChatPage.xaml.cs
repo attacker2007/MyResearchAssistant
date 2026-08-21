@@ -201,6 +201,18 @@ namespace MyResearchAssistant.Views
             {
                 Messages.Add(m);
             }
+            ScrollChatToBottom();
+        }
+
+        private void ScrollChatToBottom()
+        {
+            this.DispatcherQueue?.TryEnqueue(() =>
+            {
+                if (Messages.Count > 0)
+                {
+                    ChatHistory.ScrollIntoView(Messages[Messages.Count - 1]);
+                }
+            });
         }
 
         private async void RenameSession_Click(object sender, RoutedEventArgs e)
@@ -330,6 +342,14 @@ namespace MyResearchAssistant.Views
             }
 
             _isInitializingScope = false;
+
+            if (_currentScopeType == ChatScopeType.AllLibrary)
+            {
+                _currentScopeDocIds = null;
+                _currentScopeName = "Entire Library";
+                ScopeBadgeText.Text = $"Scope: Entire Library ({allPapers.Count} papers)";
+                ResetScopeButton.Visibility = Visibility.Collapsed;
+            }
         }
 
         private async void ScopeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -468,6 +488,7 @@ namespace MyResearchAssistant.Views
                 Mode = $"{modeDisplay} • {flavorDisplay}"
             };
             Messages.Add(userMsg);
+            ScrollChatToBottom();
             await _chatHistoryService.AddMessageAsync(userMsg);
 
             // Update session title if first message
@@ -489,6 +510,7 @@ namespace MyResearchAssistant.Views
                 Mode = $"{modeDisplay} • {flavorDisplay}"
             };
             Messages.Add(thinkingMsg);
+            ScrollChatToBottom();
 
             var stopwatch = Stopwatch.StartNew();
             var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -593,6 +615,7 @@ namespace MyResearchAssistant.Views
                 thinkingMsg.Citations = citations;
 
                 await _chatHistoryService.AddMessageAsync(thinkingMsg);
+                ScrollChatToBottom();
             }
             catch (Exception ex)
             {
@@ -601,6 +624,7 @@ namespace MyResearchAssistant.Views
                 thinkingMsg.IsThinking = false;
                 thinkingMsg.Content = $"An error occurred while generating the answer: {ex.Message}";
                 await _chatHistoryService.AddMessageAsync(thinkingMsg);
+                ScrollChatToBottom();
             }
         }
 
@@ -807,7 +831,11 @@ namespace MyResearchAssistant.Views
             {
                 Header = title,
                 Tag = filePathOrUrl,
-                IsClosable = true
+                IsClosable = true,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
+                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
             };
 
             if (isPdf)
@@ -822,8 +850,8 @@ namespace MyResearchAssistant.Views
                 {
                     var pdfViewer = new NativePdfViewer
                     {
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        VerticalAlignment = VerticalAlignment.Stretch
+                        HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
                     };
                     tab.Content = pdfViewer;
 
@@ -834,7 +862,11 @@ namespace MyResearchAssistant.Views
                 }
                 else
                 {
-                    var container = new Grid();
+                    var container = new Grid
+                    {
+                        HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
+                    };
                     container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                     container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -888,8 +920,8 @@ namespace MyResearchAssistant.Views
 
                 var browser = new InAppWebBrowser
                 {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
+                    HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch
                 };
                 tab.Content = browser;
 

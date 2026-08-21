@@ -11,7 +11,11 @@
     <TabView x:Name="LibraryTabView" 
              AddTabButtonClick="LibraryTabView_AddTabButtonClick" 
              TabCloseRequested="LibraryTabView_TabCloseRequested"
-             IsAddTabButtonVisible="True">
+             IsAddTabButtonVisible="True"
+             HorizontalAlignment="Stretch"
+             VerticalAlignment="Stretch"
+             HorizontalContentAlignment="Stretch"
+             VerticalContentAlignment="Stretch">
         <TabView.TabItems>
             
             <!-- Default Persistent Tab: Full Library View -->

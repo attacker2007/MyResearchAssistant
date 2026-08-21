@@ -39,11 +39,11 @@ namespace MyResearchAssistant.Services
             float[] queryEmbedding = await _embeddingService.GenerateEmbeddingAsync(question);
             embeddingSw.Stop();
 
-            // 2. Vector search + keyword fallback with generous chunk limit (20 chunks) for deep literature synthesis
+            // 2. Vector search + keyword fallback with generous chunk limit (30 chunks) for deep literature synthesis
             var retrievalSw = Stopwatch.StartNew();
-            progressCallback?.Invoke("Searching knowledge base for relevant paper excerpts...");
+            progressCallback?.Invoke("Searching knowledge base for relevant paper excerpts across library...");
             List<TextChunk> relevantChunks;
-            const int searchLimit = 20;
+            const int searchLimit = 30;
 
             if (queryEmbedding != null && queryEmbedding.Length > 0)
             {
@@ -137,7 +137,7 @@ namespace MyResearchAssistant.Services
             }
 
             // Also include scoped papers in citations if not already present
-            foreach (var sp in scopedPapers.Take(5))
+            foreach (var sp in scopedPapers.Take(10))
             {
                 var citeLabel = !string.IsNullOrWhiteSpace(sp.FileName) ? sp.FileName : sp.Title;
                 if (!string.IsNullOrWhiteSpace(citeLabel) && seenCitations.Add(citeLabel))
@@ -148,23 +148,35 @@ namespace MyResearchAssistant.Services
 
             result.Citations = citations;
 
-            // 4. Construct comprehensive context with paper overviews and detailed excerpts
+            // 4. Construct comprehensive context with paper overviews and detailed excerpts across all collections
             var promptSw = Stopwatch.StartNew();
             var contextBuilder = new StringBuilder();
 
-            // Add scoped paper metadata / abstracts for broader grounding
             if (scopedPapers.Count > 0)
             {
-                contextBuilder.AppendLine("### Library Papers in Current Scope:");
-                foreach (var paper in scopedPapers.Take(8))
+                var categories = scopedPapers
+                    .GroupBy(p => !string.IsNullOrWhiteSpace(p.Category) ? p.Category : "General")
+                    .OrderBy(g => g.Key)
+                    .ToList();
+
+                contextBuilder.AppendLine($"### Comprehensive Library Scope ({scopedPapers.Count} Total Papers across {categories.Count} Collections):");
+
+                foreach (var catGroup in categories)
                 {
-                    contextBuilder.AppendLine($"- Paper: \"{paper.Title}\" | Author: {paper.Author} | Year: {paper.Year} | Category: {paper.Category}");
-                    if (!string.IsNullOrWhiteSpace(paper.Abstract))
+                    contextBuilder.AppendLine($"\n📁 Collection: {catGroup.Key} ({catGroup.Count()} papers):");
+                    foreach (var paper in catGroup)
                     {
-                        contextBuilder.AppendLine($"  Abstract: {paper.Abstract}");
+                        var yr = !string.IsNullOrWhiteSpace(paper.Year) ? $" ({paper.Year})" : "";
+                        var auth = !string.IsNullOrWhiteSpace(paper.Author) ? $" - {paper.Author}" : "";
+                        contextBuilder.AppendLine($"  • \"{paper.Title}\"{auth}{yr}");
+                        if (!string.IsNullOrWhiteSpace(paper.Abstract))
+                        {
+                            var compactAbs = paper.Abstract.Length > 220 ? paper.Abstract.Substring(0, 220) + "..." : paper.Abstract;
+                            contextBuilder.AppendLine($"    Abstract Summary: {compactAbs}");
+                        }
                     }
                 }
-                contextBuilder.AppendLine("---");
+                contextBuilder.AppendLine("\n---");
             }
 
             // Add specific relevant excerpts

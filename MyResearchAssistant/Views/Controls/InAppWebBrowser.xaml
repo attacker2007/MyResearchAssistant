@@ -117,7 +117,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="StatusText" Text="Ready" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" />
-                <TextBlock x:Name="SecurityBadgeText" Text="🔒 HTTPS" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Grid.Column="1" />
+                <TextBlock x:Name="SecurityBadgeText" Text="HTTPS" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Grid.Column="1" />
             </Grid>
         </Border>
     </Grid>

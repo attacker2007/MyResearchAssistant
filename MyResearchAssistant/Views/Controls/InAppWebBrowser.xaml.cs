@@ -155,7 +155,7 @@ namespace MyResearchAssistant.Views.Controls
                 var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 dp.SetText(target);
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                StatusText.Text = "✅ Link copied to clipboard";
+                StatusText.Text = "Link copied to clipboard";
             }
         }
 
@@ -236,7 +236,7 @@ namespace MyResearchAssistant.Views.Controls
                     }
                 }
 
-                StatusText.Text = "📖 Reader Mode Active";
+                StatusText.Text = "Reader Mode Active";
             }
             catch (Exception ex)
             {
@@ -291,7 +291,7 @@ namespace MyResearchAssistant.Views.Controls
             {
                 UrlTextBox.Text = args.Uri;
                 _currentUrl = args.Uri;
-                SecurityBadgeText.Text = args.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "🔒 HTTPS" : "⚠️ HTTP";
+                SecurityBadgeText.Text = args.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "HTTPS" : "HTTP (Not Secure)";
             }
         }
 

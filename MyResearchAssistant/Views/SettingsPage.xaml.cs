@@ -42,7 +42,7 @@ namespace MyResearchAssistant.Views
             LocalLightFallbackBox.Text = _providerManager.LocalLightFallback;
             LocalDeepPrimaryBox.Text = _providerManager.LocalDeepPrimary;
             LocalDeepFallbackBox.Text = _providerManager.LocalDeepFallback;
-            EmbeddingModelBox.Text = _providerManager.OllamaEmbedding.ModelName;
+            LocalEmbeddingBox.Text = _providerManager.OllamaEmbedding.ModelName;
 
             // Primary Cloud AI
             OnlineBaseUrlBox.Text = _providerManager.OnlineLlm.BaseUrl;
@@ -80,6 +80,12 @@ namespace MyResearchAssistant.Views
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var zoteroPath = !string.IsNullOrWhiteSpace(zCfg.DbPath) ? zCfg.DbPath : Path.Combine(userProfile, "Zotero", "zotero.sqlite");
             ZoteroPathBox.Text = zoteroPath;
+
+            // About & Diagnostics
+            AboutVersionText.Text = AppVersionService.FullTitle;
+            AboutRuntimeText.Text = $"{AppVersionService.DotNetVersion} • Windows App SDK 2.3.1";
+            AboutArchText.Text = $"{AppVersionService.Architecture} ({AppVersionService.OsDescription})";
+            AboutStorageText.Text = AppVersionService.AppDataDirectory;
         }
 
         private void ExecutionModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -93,14 +99,14 @@ namespace MyResearchAssistant.Views
             var isLocalFirst = ExecutionModeComboBox.SelectedIndex == 1;
             if (isLocalFirst)
             {
-                LocalModeBadgeText.Text = "⭐ PRIMARY ENGINE";
-                CloudModeBadgeText.Text = "🔄 OPTIONAL BACKUP";
+                LocalModeBadgeText.Text = "PRIMARY ENGINE";
+                CloudModeBadgeText.Text = "OPTIONAL BACKUP";
                 ModeExplanationText.Text = "When Local-First is active, Ollama runs 100% offline as your primary engine and Cloud AI is completely optional.";
             }
             else
             {
-                LocalModeBadgeText.Text = "🔄 OPTIONAL BACKUP";
-                CloudModeBadgeText.Text = "⭐ PRIMARY ENGINE";
+                LocalModeBadgeText.Text = "OPTIONAL BACKUP";
+                CloudModeBadgeText.Text = "PRIMARY ENGINE";
                 ModeExplanationText.Text = "When Cloud-First is active, Cloud AI is your primary engine and Local Ollama is completely optional.";
             }
         }
@@ -155,37 +161,37 @@ namespace MyResearchAssistant.Views
                     var lightFallback = LocalLightFallbackBox.Text.Trim();
                     var deepPrimary = LocalDeepPrimaryBox.Text.Trim();
                     var deepFallback = LocalDeepFallbackBox.Text.Trim();
-                    var embedding = EmbeddingModelBox.Text.Trim();
+                    var embedding = LocalEmbeddingBox.Text.Trim();
 
                     var sb = new StringBuilder();
-                    sb.AppendLine($"✅ Connected to Ollama server at {targetUrl}");
+                    sb.AppendLine($"[Connected] Ollama server at {targetUrl}");
 
                     // Light
                     if (!string.IsNullOrWhiteSpace(lightPrimary))
                     {
                         sb.AppendLine(installedModels.Contains(lightPrimary)
-                            ? $"✅ Light Primary '{lightPrimary}' is INSTALLED."
-                            : $"⚠️ Light Primary '{lightPrimary}' is NOT found. (Run: 'ollama pull {lightPrimary}')");
+                            ? $"[OK] Light Primary '{lightPrimary}' is installed."
+                            : $"[Warning] Light Primary '{lightPrimary}' is NOT found. (Run: 'ollama pull {lightPrimary}')");
                     }
                     if (!string.IsNullOrWhiteSpace(lightFallback))
                     {
                         sb.AppendLine(installedModels.Contains(lightFallback)
-                            ? $"✅ Light Fallback '{lightFallback}' is INSTALLED."
-                            : $"⚠️ Light Fallback '{lightFallback}' is NOT found. (Run: 'ollama pull {lightFallback}')");
+                            ? $"[OK] Light Fallback '{lightFallback}' is installed."
+                            : $"[Warning] Light Fallback '{lightFallback}' is NOT found. (Run: 'ollama pull {lightFallback}')");
                     }
 
                     // Deep
                     if (!string.IsNullOrWhiteSpace(deepPrimary))
                     {
                         sb.AppendLine(installedModels.Contains(deepPrimary)
-                            ? $"✅ Deep Primary '{deepPrimary}' is INSTALLED."
-                            : $"⚠️ Deep Primary '{deepPrimary}' is NOT found. (Run: 'ollama pull {deepPrimary}')");
+                            ? $"[OK] Deep Primary '{deepPrimary}' is installed."
+                            : $"[Warning] Deep Primary '{deepPrimary}' is NOT found. (Run: 'ollama pull {deepPrimary}')");
                     }
                     if (!string.IsNullOrWhiteSpace(deepFallback))
                     {
                         sb.AppendLine(installedModels.Contains(deepFallback)
-                            ? $"✅ Deep Fallback '{deepFallback}' is INSTALLED."
-                            : $"⚠️ Deep Fallback '{deepFallback}' is NOT found. (Run: 'ollama pull {deepFallback}')");
+                            ? $"[OK] Deep Fallback '{deepFallback}' is installed."
+                            : $"[Warning] Deep Fallback '{deepFallback}' is NOT found. (Run: 'ollama pull {deepFallback}')");
                     }
 
                     bool isEmbedDisabled = string.IsNullOrWhiteSpace(embedding) || 
@@ -195,14 +201,14 @@ namespace MyResearchAssistant.Views
 
                     if (isEmbedDisabled)
                     {
-                        sb.AppendLine($"⚡ Embedding Model is in Fast Keyword Mode ('none' / 0 RAM).");
+                        sb.AppendLine($"[Mode] Embedding Model is in Fast Keyword Mode ('none' / 0 RAM).");
                     }
                     else
                     {
                         bool embedOk = installedModels.Contains(embedding);
                         sb.AppendLine(embedOk
-                            ? $"✅ Embedding Model '{embedding}' is INSTALLED."
-                            : $"⚠️ Embedding Model '{embedding}' is NOT installed. (Run: 'ollama pull {embedding}')");
+                            ? $"[OK] Embedding Model '{embedding}' is installed."
+                            : $"[Warning] Embedding Model '{embedding}' is NOT installed. (Run: 'ollama pull {embedding}')");
                     }
 
                     sb.AppendLine($"\nAvailable local models: {string.Join(", ", installedModels)}");
@@ -210,12 +216,12 @@ namespace MyResearchAssistant.Views
                 }
                 else
                 {
-                    LocalStatusText.Text = $"⚠️ Ollama server returned HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase}";
+                    LocalStatusText.Text = $"[Warning] Ollama server returned HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase}";
                 }
             }
             catch (Exception ex)
             {
-                LocalStatusText.Text = $"❌ Failed to reach Ollama: {ex.Message}. Make sure Ollama is running ('ollama serve').";
+                LocalStatusText.Text = $"[Error] Failed to reach Ollama: {ex.Message}. Make sure Ollama is running ('ollama serve').";
             }
         }
 
@@ -225,7 +231,7 @@ namespace MyResearchAssistant.Views
             var apiKey = OnlineApiKeyBox.Password.Trim();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                PrimaryCloudStatusText.Text = "⚠️ Please enter a Primary API Key above before testing.";
+                PrimaryCloudStatusText.Text = "[Warning] Please enter a Primary API Key above before testing.";
                 return;
             }
 
@@ -243,7 +249,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(lightPrimary))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightPrimary);
-                sb.AppendLine(success ? $"✅ Light Primary [{lightPrimary}]: Connected successfully!" : $"⚠️ Light Primary [{lightPrimary}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Light Primary [{lightPrimary}]: Connected successfully!" : $"[Warning] Light Primary [{lightPrimary}]: {msg}");
                 testedCount++;
             }
 
@@ -251,7 +257,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(lightFallback))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightFallback);
-                sb.AppendLine(success ? $"✅ Light Fallback [{lightFallback}]: Connected successfully!" : $"⚠️ Light Fallback [{lightFallback}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Light Fallback [{lightFallback}]: Connected successfully!" : $"[Warning] Light Fallback [{lightFallback}]: {msg}");
                 testedCount++;
             }
 
@@ -259,7 +265,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(deepPrimary) && deepPrimary != lightPrimary)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepPrimary);
-                sb.AppendLine(success ? $"✅ Deep Primary [{deepPrimary}]: Connected successfully!" : $"⚠️ Deep Primary [{deepPrimary}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Deep Primary [{deepPrimary}]: Connected successfully!" : $"[Warning] Deep Primary [{deepPrimary}]: {msg}");
                 testedCount++;
             }
 
@@ -267,13 +273,13 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(deepFallback) && deepFallback != lightFallback)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepFallback);
-                sb.AppendLine(success ? $"✅ Deep Fallback [{deepFallback}]: Connected successfully!" : $"⚠️ Deep Fallback [{deepFallback}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Deep Fallback [{deepFallback}]: Connected successfully!" : $"[Warning] Deep Fallback [{deepFallback}]: {msg}");
                 testedCount++;
             }
 
             if (testedCount == 0)
             {
-                sb.AppendLine("ℹ️ No model names specified to test. Enter at least one model name above.");
+                sb.AppendLine("[Info] No model names specified to test. Enter at least one model name above.");
             }
 
             PrimaryCloudStatusText.Text = sb.ToString();
@@ -285,7 +291,7 @@ namespace MyResearchAssistant.Views
             var apiKey = BackupOnlineApiKeyBox.Password.Trim();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                BackupCloudStatusText.Text = "⚠️ Please enter a Backup API Key above before testing.";
+                BackupCloudStatusText.Text = "[Warning] Please enter a Backup API Key above before testing.";
                 return;
             }
 
@@ -303,7 +309,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(lightPrimary))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightPrimary);
-                sb.AppendLine(success ? $"✅ Backup Light Primary [{lightPrimary}]: Connected successfully!" : $"⚠️ Backup Light Primary [{lightPrimary}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Backup Light Primary [{lightPrimary}]: Connected successfully!" : $"[Warning] Backup Light Primary [{lightPrimary}]: {msg}");
                 testedCount++;
             }
 
@@ -311,7 +317,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(lightFallback))
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, lightFallback);
-                sb.AppendLine(success ? $"✅ Backup Light Fallback [{lightFallback}]: Connected successfully!" : $"⚠️ Backup Light Fallback [{lightFallback}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Backup Light Fallback [{lightFallback}]: Connected successfully!" : $"[Warning] Backup Light Fallback [{lightFallback}]: {msg}");
                 testedCount++;
             }
 
@@ -319,7 +325,7 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(deepPrimary) && deepPrimary != lightPrimary)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepPrimary);
-                sb.AppendLine(success ? $"✅ Backup Deep Primary [{deepPrimary}]: Connected successfully!" : $"⚠️ Backup Deep Primary [{deepPrimary}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Backup Deep Primary [{deepPrimary}]: Connected successfully!" : $"[Warning] Backup Deep Primary [{deepPrimary}]: {msg}");
                 testedCount++;
             }
 
@@ -327,13 +333,13 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(deepFallback) && deepFallback != lightFallback)
             {
                 var (success, msg) = await TestCloudModelEndpointAsync(baseUrl, apiKey, deepFallback);
-                sb.AppendLine(success ? $"✅ Backup Deep Fallback [{deepFallback}]: Connected successfully!" : $"⚠️ Backup Deep Fallback [{deepFallback}]: {msg}");
+                sb.AppendLine(success ? $"[OK] Backup Deep Fallback [{deepFallback}]: Connected successfully!" : $"[Warning] Backup Deep Fallback [{deepFallback}]: {msg}");
                 testedCount++;
             }
 
             if (testedCount == 0)
             {
-                sb.AppendLine("ℹ️ No backup model names specified to test. Enter at least one backup model name above.");
+                sb.AppendLine("[Info] No backup model names specified to test. Enter at least one backup model name above.");
             }
 
             BackupCloudStatusText.Text = sb.ToString();
@@ -344,49 +350,42 @@ namespace MyResearchAssistant.Views
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-                
-                if (baseUrl.Contains("openrouter.ai"))
-                {
-                    request.Headers.Add("HTTP-Referer", "https://github.com/myresearchassistant");
-                    request.Headers.Add("X-Title", "My Research Assistant");
-                }
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 
                 var payload = new
                 {
                     model = model,
                     messages = new[]
                     {
-                        new { role = "user", content = "Reply with 'OK'." }
+                        new { role = "user", content = "ping" }
                     },
-                    max_tokens = 10
+                    max_tokens = 5
                 };
 
-                var json = JsonSerializer.Serialize(payload);
-                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 
-                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var resp = await _httpClient.SendAsync(request, cts.Token);
 
                 if (resp.IsSuccessStatusCode)
                 {
-                    return (true, "Responded successfully.");
+                    return (true, "OK");
                 }
                 else
                 {
-                    var err = await resp.Content.ReadAsStringAsync();
-                    return (false, $"HTTP {(int)resp.StatusCode}: {err}");
+                    var errBody = await resp.Content.ReadAsStringAsync();
+                    return (false, $"HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase} ({errBody.Take(120)})");
                 }
             }
             catch (Exception ex)
             {
-                return (false, $"Connection error: {ex.Message}");
+                return (false, ex.Message);
             }
         }
 
         private async void TestZoteroConnection_Click(object sender, RoutedEventArgs e)
         {
-            ZoteroStatusText.Text = "Testing Zotero Web API and Local API connections...";
+            ZoteroStatusText.Text = "Testing Zotero Web API, local client, and SQLite database...";
             var userId = ZoteroUserIdBox.Text.Trim();
             var apiKey = ZoteroApiKeyBox.Password.Trim();
             var libType = ZoteroLibraryTypeComboBox.SelectedIndex == 1 ? "group" : "user";
@@ -397,23 +396,23 @@ namespace MyResearchAssistant.Views
             if (!string.IsNullOrWhiteSpace(userId) && !string.IsNullOrWhiteSpace(apiKey))
             {
                 var webRes = await _zoteroApiService.TestWebApiAsync(userId, apiKey, libType);
-                sb.AppendLine(webRes.success ? $"✅ Web API: {webRes.message}" : $"⚠️ Web API: {webRes.message}");
+                sb.AppendLine(webRes.success ? $"[OK] Web API: {webRes.message}" : $"[Warning] Web API: {webRes.message}");
             }
             else
             {
-                sb.AppendLine("ℹ️ Web API: User ID or API Key empty. (Enter them above to enable cloud sync)");
+                sb.AppendLine("[Info] Web API: User ID or API Key empty. (Enter them above to enable cloud sync)");
             }
 
             // 2. Test Local API
             var localRes = await _zoteroApiService.TestLocalApiAsync();
-            sb.AppendLine(localRes.success ? $"✅ Local API (127.0.0.1:23119): {localRes.message}" : $"⚠️ Local API: {localRes.message}");
+            sb.AppendLine(localRes.success ? $"[OK] Local API (127.0.0.1:23119): {localRes.message}" : $"[Warning] Local API: {localRes.message}");
 
             // 3. Test Local SQLite file
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var zoteroDb = Path.Combine(userProfile, "Zotero", "zotero.sqlite");
             sb.AppendLine(File.Exists(zoteroDb)
-                ? $"✅ Local SQLite DB: Found at {zoteroDb} (Offline Fallback Ready)"
-                : $"⚠️ Local SQLite DB: File not found at {zoteroDb}");
+                ? $"[OK] Local SQLite DB: Found at {zoteroDb} (Offline Fallback Ready)"
+                : $"[Warning] Local SQLite DB: File not found at {zoteroDb}");
 
             ZoteroStatusText.Text = sb.ToString();
         }
@@ -441,7 +440,7 @@ namespace MyResearchAssistant.Views
             _providerManager.LocalLightFallback = LocalLightFallbackBox.Text.Trim();
             _providerManager.LocalDeepPrimary = LocalDeepPrimaryBox.Text.Trim();
             _providerManager.LocalDeepFallback = LocalDeepFallbackBox.Text.Trim();
-            _providerManager.OllamaEmbedding.ModelName = EmbeddingModelBox.Text.Trim();
+            _providerManager.OllamaEmbedding.ModelName = LocalEmbeddingBox.Text.Trim();
 
             // Primary Cloud
             _providerManager.OnlineLlm.BaseUrl = OnlineBaseUrlBox.Text.Trim();
@@ -481,7 +480,7 @@ namespace MyResearchAssistant.Views
             };
             _zoteroApiService.SaveConfig(zCfg);
 
-            SaveStatusText.Text = "✅ All settings, AI models, and Zotero configurations saved successfully to disk!";
+            SaveStatusText.Text = "All settings, AI models, and Zotero configurations saved successfully to disk!";
             SaveStatusText.Visibility = Visibility.Visible;
         }
 
@@ -536,8 +535,8 @@ namespace MyResearchAssistant.Views
             BackupCloudDeepFallbackBox.Text = string.Empty;
         }
 
-        private void Preset_EmbedNomic_Click(object sender, RoutedEventArgs e) => EmbeddingModelBox.Text = "nomic-embed-text";
-        private void Preset_EmbedNone_Click(object sender, RoutedEventArgs e) => EmbeddingModelBox.Text = "none";
+        private void Preset_EmbedNomic_Click(object sender, RoutedEventArgs e) => LocalEmbeddingBox.Text = "nomic-embed-text";
+        private void Preset_EmbedNone_Click(object sender, RoutedEventArgs e) => LocalEmbeddingBox.Text = "none";
     }
 }
 

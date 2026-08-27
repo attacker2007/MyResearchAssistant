@@ -40,8 +40,8 @@
                     <!-- Active Mode Selector -->
                     <StackPanel Spacing="6">
                         <ComboBox x:Name="ExecutionModeComboBox" Header="Primary Execution Mode" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="ExecutionModeComboBox_SelectionChanged">
-                            <ComboBoxItem Content="☁️ Cloud-First (Cloud API Primary ➔ Optional Cloud Fallback ➔ Local Backup)" Tag="CloudFirst"/>
-                            <ComboBoxItem Content="💻 Local-First (Ollama Offline Primary ➔ Optional Local Fallback ➔ Cloud Backup)" Tag="LocalFirst"/>
+                            <ComboBoxItem Content="Cloud-First (Cloud API Primary -> Optional Cloud Fallback -> Local Backup)" Tag="CloudFirst"/>
+                            <ComboBoxItem Content="Local-First (Ollama Offline Primary -> Optional Local Fallback -> Cloud Backup)" Tag="LocalFirst"/>
                         </ComboBox>
                         <TextBlock x:Name="ModeExplanationText" Text="When Cloud-First is active, Cloud AI is your primary engine and Local Ollama is completely optional." FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontStyle="Italic"/>
                     </StackPanel>
@@ -62,17 +62,17 @@
                                     <TextBlock Text="Local Ollama Engine (Offline)" FontWeight="SemiBold" FontSize="14"/>
                                 </StackPanel>
                                 <Border x:Name="LocalModeBadge" Grid.Column="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" CornerRadius="4" Padding="8,2,8,2">
-                                    <TextBlock x:Name="LocalModeBadgeText" Text="🔄 OPTIONAL BACKUP" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LocalModeBadgeText" Text="OPTIONAL BACKUP" FontSize="11" FontWeight="SemiBold"/>
                                 </Border>
                             </Grid>
                             
                             <TextBox x:Name="LocalBaseUrlBox" Header="Ollama Server URL" Text="http://localhost:11434"/>
 
-                            <!-- Local ⚡ Light Models -->
+                            <!-- Local Light Models -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="10">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="⚡" FontSize="12"/>
+                                        <FontIcon Glyph="&#xE945;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                         <TextBlock Text="Local Light Models (Fast / Lightweight)" FontWeight="SemiBold" FontSize="12.5"/>
                                     </StackPanel>
 
@@ -94,11 +94,11 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Local 🧠 Deep Models -->
+                            <!-- Local Deep Models -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="10">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="🧠" FontSize="12"/>
+                                        <FontIcon Glyph="&#xE968;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                         <TextBlock Text="Local Deep Models (Reasoning / Heavy - Optional)" FontWeight="SemiBold" FontSize="12.5"/>
                                     </StackPanel>
 
@@ -115,19 +115,26 @@
                                         <Button Content="deepseek-r1:14b" Click="Preset_LocalDeepR1_Click" FontSize="11" Padding="8,3,8,3"/>
                                         <Button Content="qwen2.5:14b" Click="Preset_LocalDeepQwen_Click" FontSize="11" Padding="8,3,8,3"/>
                                         <Button Content="deepseek-r1:7b" Click="Preset_LocalDeepR1_7b_Click" FontSize="11" Padding="8,3,8,3"/>
-                                        <Button Content="Clear Deep Models" Click="Preset_LocalDeepClear_Click" FontSize="11" Padding="8,3,8,3"/>
+                                        <Button Content="Clear Fallback" Click="Preset_LocalDeepClear_Click" FontSize="11" Padding="8,3,8,3"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Embeddings & Test -->
-                            <TextBox x:Name="EmbeddingModelBox" Header="Embedding Model (Search Indexing)" Text="none" 
-                                     PlaceholderText="e.g. none (0 RAM mode) or nomic-embed-text"/>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="⚡ none (0-RAM / Instant)" Click="Preset_EmbedNone_Click" FontSize="11" Padding="8,4,8,4"/>
-                                <Button Content="🧬 nomic-embed-text (Vector)" Click="Preset_EmbedNomic_Click" FontSize="11" Padding="8,4,8,4"/>
-                                <Button Content="🔍 Test Ollama Connection &amp; Models" Click="TestLocalServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}"/>
+                            <!-- Embedding Configuration -->
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="LocalEmbeddingBox" Header="Embedding Model (Optional for local LanceDB vector search)" Text="none" PlaceholderText="e.g. nomic-embed-text, bge-m3, or none for Fast Keyword Mode"/>
+                                <TextBlock Text="Tip: Set to 'none' if you want 0-RAM lightweight keyword search instead of running an embedding model." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                
+                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                                    <Button Content="none (0-RAM / Instant)" Click="Preset_EmbedNone_Click" FontSize="11" Padding="8,4,8,4"/>
+                                    <Button Content="nomic-embed-text (Vector)" Click="Preset_EmbedNomic_Click" FontSize="11" Padding="8,4,8,4"/>
+                                    <Button Click="TestLocalServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon Glyph="&#xE721;" FontSize="11"/>
+                                            <TextBlock Text="Test Ollama Connection &amp; Models"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
 
                             <TextBlock x:Name="LocalStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
@@ -150,24 +157,24 @@
                                     <TextBlock Text="Online Cloud AI Models" FontWeight="SemiBold" FontSize="14"/>
                                 </StackPanel>
                                 <Border x:Name="CloudModeBadge" Grid.Column="1" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="8,2,8,2">
-                                    <TextBlock x:Name="CloudModeBadgeText" Text="⭐ PRIMARY ENGINE" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock x:Name="CloudModeBadgeText" Text="PRIMARY ENGINE" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
                                 </Border>
                             </Grid>
 
                             <!-- Service 1: Primary Cloud Service -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
                                 <StackPanel Spacing="12">
-                                    <TextBlock Text="1️⃣ Primary Cloud Service (OpenRouter / DeepSeek / Gemini / OpenAI)" FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBlock Text="Primary Cloud Service (OpenRouter / DeepSeek / Gemini / OpenAI)" FontWeight="SemiBold" FontSize="13"/>
                                     
                                     <TextBox x:Name="OnlineBaseUrlBox" Header="Endpoint Base URL" Text="https://openrouter.ai/api/v1"/>
 
                                     <PasswordBox x:Name="OnlineApiKeyBox" Header="Primary API Key" PlaceholderText="sk-or-v1-... or provider API key" PasswordChanged="ApiKeyBox_PasswordChanged"/>
 
-                                    <!-- Service 1 ⚡ Light Models -->
+                                    <!-- Service 1 Light Models -->
                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
                                         <StackPanel Spacing="8">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="⚡" FontSize="12"/>
+                                                <FontIcon Glyph="&#xE945;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                                 <TextBlock Text="Light Models (Fast)" FontWeight="SemiBold" FontSize="12"/>
                                             </StackPanel>
                                             <Grid>
@@ -187,11 +194,11 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Service 1 🧠 Deep Models -->
+                                    <!-- Service 1 Deep Models -->
                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
                                         <StackPanel Spacing="8">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="🧠" FontSize="12"/>
+                                                <FontIcon Glyph="&#xE968;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                                 <TextBlock Text="Deep Models (Reasoning - Optional)" FontWeight="SemiBold" FontSize="12"/>
                                             </StackPanel>
                                             <Grid>
@@ -211,7 +218,12 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Button Content="🌐 Test Primary Cloud Service" Click="TestOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}"/>
+                                    <Button Click="TestOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon Glyph="&#xE774;" FontSize="11"/>
+                                            <TextBlock Text="Test Primary Cloud Service"/>
+                                        </StackPanel>
+                                    </Button>
                                     <TextBlock x:Name="PrimaryCloudStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                                 </StackPanel>
                             </Border>
@@ -219,17 +231,17 @@
                             <!-- Service 2: Backup Cloud Service -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
                                 <StackPanel Spacing="12">
-                                    <TextBlock Text="2️⃣ Backup Cloud Service (Optional Secondary Provider / Backup API Key)" FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBlock Text="Backup Cloud Service (Optional Secondary Provider / Backup API Key)" FontWeight="SemiBold" FontSize="13"/>
                                     
                                     <TextBox x:Name="BackupOnlineBaseUrlBox" Header="Backup Endpoint Base URL" Text="https://openrouter.ai/api/v1" PlaceholderText="e.g. https://openrouter.ai/api/v1 or https://api.openai.com/v1"/>
 
                                     <PasswordBox x:Name="BackupOnlineApiKeyBox" Header="Backup API Key" PlaceholderText="Secondary provider API key (optional)" PasswordChanged="BackupApiKeyBox_PasswordChanged"/>
 
-                                    <!-- Service 2 ⚡ Light Models -->
+                                    <!-- Service 2 Light Models -->
                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
                                         <StackPanel Spacing="8">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="⚡" FontSize="12"/>
+                                                <FontIcon Glyph="&#xE945;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                                 <TextBlock Text="Backup Light Models (Fast - Optional)" FontWeight="SemiBold" FontSize="12"/>
                                             </StackPanel>
                                             <Grid>
@@ -248,11 +260,11 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Service 2 🧠 Deep Models -->
+                                    <!-- Service 2 Deep Models -->
                                     <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
                                         <StackPanel Spacing="8">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="🧠" FontSize="12"/>
+                                                <FontIcon Glyph="&#xE968;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                                 <TextBlock Text="Backup Deep Models (Reasoning - Optional)" FontWeight="SemiBold" FontSize="12"/>
                                             </StackPanel>
                                             <Grid>
@@ -272,7 +284,12 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Button Content="🌐 Test Backup Cloud Service" Click="TestBackupOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}"/>
+                                    <Button Click="TestBackupOnlineServer_Click" FontSize="11" Padding="8,4,8,4" Style="{StaticResource AccentButtonStyle}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon Glyph="&#xE774;" FontSize="11"/>
+                                            <TextBlock Text="Test Backup Cloud Service"/>
+                                        </StackPanel>
+                                    </Button>
                                     <TextBlock x:Name="BackupCloudStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                                 </StackPanel>
                             </Border>
@@ -320,16 +337,68 @@
                     <TextBox x:Name="ZoteroPathBox" Header="Local Zotero Database Fallback Path" IsReadOnly="True"/>
 
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="🔍 Test Zotero Connection" Click="TestZoteroConnection_Click" FontSize="11" Padding="10,5,10,5" Style="{StaticResource AccentButtonStyle}"/>
+                        <Button Click="TestZoteroConnection_Click" FontSize="11" Padding="10,5,10,5" Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <FontIcon Glyph="&#xE721;" FontSize="11"/>
+                                <TextBlock Text="Test Zotero Connection"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <TextBlock x:Name="ZoteroStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
                 </StackPanel>
             </Border>
 
+            <!-- Card 4: About & Version Information -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                    BorderThickness="1" CornerRadius="10" Padding="20">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="6" Width="32" Height="32">
+                            <FontIcon Glyph="&#xE946;" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="About My Research Assistant" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="Application version and runtime diagnostics" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Grid RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Version:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        <TextBlock x:Name="AboutVersionText" Grid.Row="0" Grid.Column="1" Text="v1.3.0 (Preview Channel)" FontSize="12" FontWeight="SemiBold"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Runtime Framework:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        <TextBlock x:Name="AboutRuntimeText" Grid.Row="1" Grid.Column="1" Text=".NET 8.0 • Windows App SDK 2.3.1" FontSize="12" FontWeight="SemiBold"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Architecture:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        <TextBlock x:Name="AboutArchText" Grid.Row="2" Grid.Column="1" Text="x64 / ARM64" FontSize="12" FontWeight="SemiBold"/>
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Storage Location:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        <TextBlock x:Name="AboutStorageText" Grid.Row="3" Grid.Column="1" Text="%AppData%\MyResearchAssistant" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Save Action Bar -->
             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Button Content="💾 Save All Settings" Style="{StaticResource AccentButtonStyle}" Click="SaveSettings_Click" Padding="16,8,16,8" FontWeight="SemiBold"/>
+                <Button Style="{StaticResource AccentButtonStyle}" Click="SaveSettings_Click" Padding="16,8,16,8" FontWeight="SemiBold">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE74E;" FontSize="13"/>
+                        <TextBlock Text="Save All Settings"/>
+                    </StackPanel>
+                </Button>
                 <TextBlock x:Name="SaveStatusText" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="Green" Visibility="Collapsed"/>
             </StackPanel>
         </StackPanel>

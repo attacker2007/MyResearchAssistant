@@ -121,12 +121,23 @@ namespace MyResearchAssistant.Services
         {
             try
             {
-                var json = JsonSerializer.Serialize(_chunks);
-                File.WriteAllText(_storageFilePath, json);
+                var snapshot = _chunks.ToList();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var json = JsonSerializer.Serialize(snapshot);
+                        await File.WriteAllTextAsync(_storageFilePath, json);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Failed to save chunks to disk asynchronously.");
+                    }
+                });
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to save chunks to disk.");
+                _logger.LogError(ex, "Failed to initiate saving chunks to disk.");
             }
         }
 
@@ -176,6 +187,73 @@ namespace MyResearchAssistant.Services
                     .GroupBy(c => c.DocumentId)
                     .SelectMany(g => g.Take(2))
                     .Take(limit)
+                    .ToList();
+            }
+        }
+
+        public async Task<List<TextChunk>> SearchHybridAsync(float[]? queryEmbedding, string queryText, int limit = 10, HashSet<string>? allowedDocIds = null)
+        {
+            if (!_isInitialized)
+            {
+                await InitializeAsync();
+            }
+
+            lock (_lockObj)
+            {
+                if (_chunks.Count == 0) return new List<TextChunk>();
+
+                var candidateChunks = allowedDocIds != null && allowedDocIds.Count > 0
+                    ? _chunks.Where(c => allowedDocIds.Contains(c.DocumentId)).ToList()
+                    : _chunks;
+
+                if (candidateChunks.Count == 0) return new List<TextChunk>();
+
+                // 1. Vector Ranking List
+                var vectorRanked = new List<TextChunk>();
+                if (queryEmbedding != null && queryEmbedding.Length > 0)
+                {
+                    vectorRanked = candidateChunks
+                        .Where(c => c.Embedding != null && c.Embedding.Length == queryEmbedding.Length)
+                        .Select(c => new { Chunk = c, Score = CosineSimilarity(queryEmbedding, c.Embedding!) })
+                        .OrderByDescending(x => x.Score)
+                        .Take(limit * 2)
+                        .Select(x => x.Chunk)
+                        .ToList();
+                }
+
+                // 2. BM25 / Keyword Ranking List
+                var keywordRanked = SearchByKeywordFast(queryText, limit * 2, allowedDocIds);
+
+                // If only one list returned results, return it directly
+                if (vectorRanked.Count == 0 && keywordRanked.Count > 0) return keywordRanked.Take(limit).ToList();
+                if (keywordRanked.Count == 0 && vectorRanked.Count > 0) return vectorRanked.Take(limit).ToList();
+                if (vectorRanked.Count == 0 && keywordRanked.Count == 0)
+                {
+                    return candidateChunks.GroupBy(c => c.DocumentId).SelectMany(g => g.Take(2)).Take(limit).ToList();
+                }
+
+                // 3. Reciprocal Rank Fusion (RRF with k = 60)
+                const double k = 60.0;
+                var rrfScores = new Dictionary<TextChunk, double>();
+
+                for (int i = 0; i < vectorRanked.Count; i++)
+                {
+                    var chunk = vectorRanked[i];
+                    double score = 1.0 / (k + (i + 1));
+                    rrfScores[chunk] = rrfScores.GetValueOrDefault(chunk, 0.0) + score;
+                }
+
+                for (int i = 0; i < keywordRanked.Count; i++)
+                {
+                    var chunk = keywordRanked[i];
+                    double score = 1.0 / (k + (i + 1));
+                    rrfScores[chunk] = rrfScores.GetValueOrDefault(chunk, 0.0) + score;
+                }
+
+                return rrfScores
+                    .OrderByDescending(kvp => kvp.Value)
+                    .Take(limit)
+                    .Select(kvp => kvp.Key)
                     .ToList();
             }
         }

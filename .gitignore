@@ -1,10 +1,14 @@
 ## Visual Studio / .NET build outputs
 [Bb]in/
 [Oo]bj/
+[Dd]ebug/
+[Rr]elease/
 [Ll]og/
 [Ll]ogs/
 .vs/
 .vscode/
+.idea/
+.cursor/
 *.user
 *.userosscache
 *.suo
@@ -13,31 +17,52 @@
 *.jsproj.user
 *.pidb
 *.booproj.user
+*.sln.docstates
 
 ## WinUI / Windows App SDK Generated Files
 AppPackages/
 BundleArtifacts/
 Package.StoreAssociation.xml
 _pkginfo.txt
+Generated\ Files/
+*_wpftmp.csproj
 *.appx
 *.appxbundle
 *.msix
 *.msixbundle
+*.msixupload
+*.appxupload
 *.cer
 *.pfx
 
-## Local user data / cache
+## Local user data / databases / cache
 *.sqlite
 *.sqlite3
 *.db
+*.lancedb
+lance/
+data/
 local_settings.json
 appsettings.local.json
+app_settings.json
 credentials.json
+*.env
+*.env.*
+.env
 scratch/
 
-## OS Files
+## Build & runtime logs
+*.log
+*.binlog
+logs/
+log/
+TestResults/
+[Tt]est[Rr]esult*/
+
+## OS & Cache Files
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+

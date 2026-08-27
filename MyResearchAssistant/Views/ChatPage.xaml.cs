@@ -27,6 +27,7 @@ namespace MyResearchAssistant.Views
         private readonly ICustomPaperService _customPaperService;
         private readonly IProjectService _projectService;
         private readonly IZoteroApiService _zoteroApiService;
+        private readonly ITextToSpeechService _ttsService;
 
         private ChatSession? _activeSession;
         private bool _isInspectorVisible = false;
@@ -55,6 +56,7 @@ namespace MyResearchAssistant.Views
             _customPaperService = services.GetRequiredService<ICustomPaperService>();
             _projectService = services.GetRequiredService<IProjectService>();
             _zoteroApiService = services.GetRequiredService<IZoteroApiService>();
+            _ttsService = services.GetRequiredService<ITextToSpeechService>();
 
             CitedSourcesListView.ItemsSource = CitedSources;
 
@@ -93,6 +95,33 @@ namespace MyResearchAssistant.Views
 
                 ApplyNavigationScope(scopeArgs);
             }
+            else if (e.Parameter is string action)
+            {
+                if (action == "NEW_SESSION")
+                {
+                    await LoadSessionsAsync();
+                    await CreateNewSessionAsync();
+                    QueryBox?.Focus(FocusState.Programmatic);
+                }
+                else if (!string.IsNullOrWhiteSpace(action))
+                {
+                    await LoadSessionsAsync();
+                    var matchSession = Sessions.FirstOrDefault(s => s.Id == action);
+                    if (matchSession != null)
+                    {
+                        SessionsListView.SelectedItem = matchSession;
+                    }
+                }
+            }
+            else if (e.Parameter is ChatSession session)
+            {
+                await LoadSessionsAsync();
+                var matchSession = Sessions.FirstOrDefault(s => s.Id == session.Id);
+                if (matchSession != null)
+                {
+                    SessionsListView.SelectedItem = matchSession;
+                }
+            }
         }
 
         private async void ChatPage_Loaded(object sender, RoutedEventArgs e)
@@ -101,7 +130,10 @@ namespace MyResearchAssistant.Views
             _selectedModelFlavor = !string.IsNullOrWhiteSpace(settings.DefaultModelFlavor) ? settings.DefaultModelFlavor : "Deep";
             UpdateModelFlavorUI();
 
-            await LoadSessionsAsync();
+            if (Sessions.Count == 0)
+            {
+                await LoadSessionsAsync();
+            }
             await PopulateScopeComboBoxAsync();
         }
 
@@ -142,6 +174,7 @@ namespace MyResearchAssistant.Views
 
         private async Task LoadSessionsAsync()
         {
+            var currentSelectedId = _activeSession?.Id;
             var sessions = await _chatHistoryService.GetSessionsAsync();
             Sessions.Clear();
             foreach (var s in sessions)
@@ -149,11 +182,14 @@ namespace MyResearchAssistant.Views
                 Sessions.Add(s);
             }
 
-            if (Sessions.Count > 0 && SessionsListView.SelectedItem == null)
+            if (Sessions.Count > 0)
             {
-                SessionsListView.SelectedIndex = 0;
+                var toSelect = !string.IsNullOrWhiteSpace(currentSelectedId)
+                    ? Sessions.FirstOrDefault(s => s.Id == currentSelectedId) ?? Sessions[0]
+                    : Sessions[0];
+                SessionsListView.SelectedItem = toSelect;
             }
-            else if (Sessions.Count == 0)
+            else
             {
                 await CreateNewSessionAsync();
             }
@@ -295,7 +331,7 @@ namespace MyResearchAssistant.Views
             // 1. All Library Option
             var allItem = new ComboBoxItem
             {
-                Content = "🌐 Entire Library (All Papers)",
+                Content = "Entire Library (All Papers)",
                 Tag = "ALL"
             };
             ScopeComboBox.Items.Add(allItem);
@@ -311,13 +347,13 @@ namespace MyResearchAssistant.Views
 
             if (categories.Count > 0)
             {
-                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── 📁 Zotero Collections ──", IsEnabled = false });
+                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── Zotero Collections ──", IsEnabled = false });
                 foreach (var cat in categories)
                 {
                     var count = allPapers.Count(p => p.Category.Equals(cat, StringComparison.OrdinalIgnoreCase) || p.Category.StartsWith(cat + " >", StringComparison.OrdinalIgnoreCase));
                     ScopeComboBox.Items.Add(new ComboBoxItem
                     {
-                        Content = $"📁 {cat} ({count} papers)",
+                        Content = $"{cat} ({count} papers)",
                         Tag = $"COLL:{cat}"
                     });
                 }
@@ -327,12 +363,12 @@ namespace MyResearchAssistant.Views
             var projects = await _projectService.GetProjectsAsync();
             if (projects.Count > 0)
             {
-                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── 📂 Research Projects ──", IsEnabled = false });
+                ScopeComboBox.Items.Add(new ComboBoxItem { Content = "── Research Projects ──", IsEnabled = false });
                 foreach (var proj in projects)
                 {
                     ScopeComboBox.Items.Add(new ComboBoxItem
                     {
-                        Content = $"📂 {proj.Name} ({proj.ResourceCount} resources)",
+                        Content = $"{proj.Name} ({proj.ResourceCount} resources)",
                         Tag = $"PROJ:{proj.Id}"
                     });
                 }
@@ -383,7 +419,7 @@ namespace MyResearchAssistant.Views
                         .ToList();
 
                     _currentScopeDocIds = new HashSet<string>(matching.Select(p => p.ItemId));
-                    ScopeBadgeText.Text = $"Scope: 📁 {cat} ({_currentScopeDocIds.Count} papers)";
+                    ScopeBadgeText.Text = $"Scope: {cat} ({_currentScopeDocIds.Count} papers)";
                     ResetScopeButton.Visibility = Visibility.Visible;
                 }
                 else if (tag.StartsWith("PROJ:"))
@@ -396,7 +432,7 @@ namespace MyResearchAssistant.Views
 
                     var resources = proj != null ? await _projectService.GetProjectResourcesAsync(projId) : new List<PaperModel>();
                     _currentScopeDocIds = new HashSet<string>(resources.Select(p => p.ItemId));
-                    ScopeBadgeText.Text = $"Scope: 📂 {_currentScopeName} ({_currentScopeDocIds.Count} resources)";
+                    ScopeBadgeText.Text = $"Scope: {_currentScopeName} ({_currentScopeDocIds.Count} resources)";
                     ResetScopeButton.Visibility = Visibility.Visible;
                 }
             }
@@ -427,17 +463,17 @@ namespace MyResearchAssistant.Views
 
             if (args.ScopeType == ChatScopeType.Collection)
             {
-                ScopeBadgeText.Text = $"Scope: 📁 {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} papers)";
+                ScopeBadgeText.Text = $"Scope: {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} papers)";
                 ResetScopeButton.Visibility = Visibility.Visible;
             }
             else if (args.ScopeType == ChatScopeType.Project)
             {
-                ScopeBadgeText.Text = $"Scope: 📂 {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} resources)";
+                ScopeBadgeText.Text = $"Scope: {args.ScopeName} ({_currentScopeDocIds?.Count ?? 0} resources)";
                 ResetScopeButton.Visibility = Visibility.Visible;
             }
             else if (args.ScopeType == ChatScopeType.Document)
             {
-                ScopeBadgeText.Text = $"Scope: 📄 {args.ScopeName}";
+                ScopeBadgeText.Text = $"Scope: {args.ScopeName}";
                 ResetScopeButton.Visibility = Visibility.Visible;
             }
             else
@@ -479,7 +515,7 @@ namespace MyResearchAssistant.Views
 
             var selectedModeTag = (ChatModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "RAG";
             var modeDisplay = selectedModeTag == "General" ? "General AI" : "Paper RAG";
-            var flavorDisplay = _selectedModelFlavor.Equals("Deep", StringComparison.OrdinalIgnoreCase) ? "🧠 Deep" : "⚡ Light";
+            var flavorDisplay = _selectedModelFlavor.Equals("Deep", StringComparison.OrdinalIgnoreCase) ? "Deep" : "Light";
 
             var userMsg = new ChatMessageModel
             {
@@ -515,7 +551,7 @@ namespace MyResearchAssistant.Views
             ScrollChatToBottom();
 
             var stopwatch = Stopwatch.StartNew();
-            var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            var liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             liveTimer.Tick += (s, ev) =>
             {
                 thinkingMsg.ElapsedSeconds = stopwatch.Elapsed.TotalSeconds;
@@ -535,16 +571,28 @@ namespace MyResearchAssistant.Views
                     });
                 };
 
+                var personaTag = (PersonaComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "General";
+                var personaInstruction = personaTag switch
+                {
+                    "PeerReviewer" => "\n[Role Instruction: You are a rigorous, highly critical academic peer reviewer. Scrutinize methodology, identify edge cases, demand empirical evidence, and highlight assumptions and potential threats to validity.]",
+                    "Tutor" => "\n[Role Instruction: You are an engaging, supportive undergraduate professor. Explain complex concepts using intuitive analogies, step-by-step breakdowns, and clear examples without compromising accuracy.]",
+                    "GrantWriter" => "\n[Role Instruction: You are an expert grant proposal and research funding strategist. Frame insights in terms of broader impact, strategic significance, novel contributions, and measurable deliverables.]",
+                    "CodeExtractor" => "\n[Role Instruction: You are an expert software engineer and algorithm analyst. Focus on extracting actionable algorithms, mathematical formalisms, pseudocode, and technical implementation steps.]",
+                    _ => ""
+                };
+
+                var effectiveQuery = string.IsNullOrWhiteSpace(personaInstruction) ? query : $"{query}\n{personaInstruction}";
+
                 if (selectedModeTag == "General")
                 {
                     thinkingMsg.ThinkingStep = $"Connecting to AI model ({flavorDisplay})...";
                     if (_llmProvider is AiProviderManager aiMgr)
                     {
-                        answer = await aiMgr.GenerateTextAsync(query, "You are a helpful general-purpose AI assistant.", updateProgress, _selectedModelFlavor);
+                        answer = await aiMgr.GenerateTextAsync(effectiveQuery, "You are a helpful general-purpose AI assistant." + personaInstruction, updateProgress, _selectedModelFlavor);
                     }
                     else
                     {
-                        answer = await _llmProvider.GenerateTextAsync(query, "You are a helpful general-purpose AI assistant.", updateProgress);
+                        answer = await _llmProvider.GenerateTextAsync(effectiveQuery, "You are a helpful general-purpose AI assistant." + personaInstruction, updateProgress);
                     }
                 }
                 else
@@ -557,7 +605,7 @@ namespace MyResearchAssistant.Views
                         _ => "Searching document database & evaluating sources..."
                     };
 
-                    var ragResult = await _ragService.QueryWithSourcesAsync(query, updateProgress, allowedDocIds: _currentScopeDocIds, modelFlavor: _selectedModelFlavor);
+                    var ragResult = await _ragService.QueryWithSourcesAsync(effectiveQuery, updateProgress, allowedDocIds: _currentScopeDocIds, modelFlavor: _selectedModelFlavor);
                     answer = ragResult.Answer;
                     citations = ragResult.Citations;
 
@@ -734,7 +782,7 @@ namespace MyResearchAssistant.Views
             var sb = new StringBuilder();
             foreach (var m in Messages)
             {
-                var speaker = m.IsUser ? "👤 User Prompt" : "🤖 Research Assistant";
+                var speaker = m.IsUser ? "User Prompt" : "Research Assistant";
                 sb.AppendLine($"### {speaker} ({m.FormattedTime})");
                 sb.AppendLine(m.Content);
                 if (m.Citations != null && m.Citations.Count > 0)
@@ -797,6 +845,50 @@ namespace MyResearchAssistant.Views
             }
 
             DocumentExportService.CopyToClipboard(sb.ToString().Trim());
+        }
+
+        private async void SpeakMessage_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is ChatMessageModel msg)
+            {
+                if (_ttsService.IsPlaying)
+                {
+                    _ttsService.Stop();
+                }
+                else
+                {
+                    await _ttsService.SpeakTextAsync(msg.Content);
+                }
+            }
+        }
+
+        private async void ExportChatToObsidian_Click(object sender, RoutedEventArgs e)
+        {
+            var content = BuildFullConversationMarkdown();
+            var title = _activeSession?.Title ?? "Research Chat";
+            await DocumentExportService.ExportToObsidianMarkdownAsync(title, content, $"{title}_Obsidian.md", new List<string> { "ai-chat", "research" });
+        }
+
+        private async void ExportChatToLatex_Click(object sender, RoutedEventArgs e)
+        {
+            var content = BuildFullConversationMarkdown();
+            var title = _activeSession?.Title ?? "Research Chat";
+            var bibs = CitedSources.Where(s => !string.IsNullOrWhiteSpace(s.BibTex)).Select(s => s.BibTex).ToList();
+            await DocumentExportService.ExportToLatexPaperBundleAsync(title, content, $"{title}_LaTeX.zip", bibs);
+        }
+
+        private string BuildFullConversationMarkdown()
+        {
+            var sb = new StringBuilder();
+            foreach (var m in Messages)
+            {
+                if (m.IsThinking) continue;
+                sb.AppendLine($"### {m.Role} ({m.FormattedTime})");
+                sb.AppendLine();
+                sb.AppendLine(m.Content);
+                sb.AppendLine();
+            }
+            return sb.ToString();
         }
 
         private async void DocTabView_AddTabButtonClick(TabView sender, object args)
@@ -1013,7 +1105,7 @@ namespace MyResearchAssistant.Views
                         Margin = new Thickness(12, 12, 12, 12)
                     };
 
-                    var locateBtn = new Button { Content = "📁 Locate PDF File...", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                    var locateBtn = new Button { Content = "Locate PDF File...", FontSize = 11, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
                     locateBtn.Click += async (s, e) =>
                     {
                         var picker = new Windows.Storage.Pickers.FileOpenPicker();
@@ -1073,9 +1165,9 @@ namespace MyResearchAssistant.Views
                 var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 dp.SetText(paper.BibTex);
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                btn.Content = "✅ Copied!";
+                btn.Content = "Copied!";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                timer.Tick += (s, ev) => { btn.Content = "📋 Copy BibTeX"; timer.Stop(); };
+                timer.Tick += (s, ev) => { btn.Content = "Copy BibTeX"; timer.Stop(); };
                 timer.Start();
             }
         }
@@ -1087,9 +1179,9 @@ namespace MyResearchAssistant.Views
                 var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 dp.SetText(paper.ApaCitation);
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                btn.Content = "✅ Copied!";
+                btn.Content = "Copied!";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                timer.Tick += (s, ev) => { btn.Content = "📋 Copy APA"; timer.Stop(); };
+                timer.Tick += (s, ev) => { btn.Content = "Copy APA"; timer.Stop(); };
                 timer.Start();
             }
         }
@@ -1107,15 +1199,15 @@ namespace MyResearchAssistant.Views
             if (sender is Button btn && btn.Tag is PaperModel paper)
             {
                 btn.IsEnabled = false;
-                btn.Content = "⏳ Adding...";
+                btn.Content = "Adding...";
                 try
                 {
                     var res = await _zoteroApiService.AddPaperToZoteroAsync(paper);
-                    btn.Content = res.success ? "✅ Added to Zotero!" : "❌ Error Adding";
+                    btn.Content = res.success ? "Added to Zotero!" : "Error Adding";
                 }
                 catch
                 {
-                    btn.Content = "❌ Failed";
+                    btn.Content = "Failed";
                 }
                 finally
                 {

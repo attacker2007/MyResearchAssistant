@@ -384,7 +384,7 @@ namespace MyResearchAssistant.Services
             // Copy LaTeX Button
             var copyBtn = new Button
             {
-                Content = "📋 LaTeX",
+                Content = "Copy LaTeX",
                 FontSize = 10.5,
                 Padding = new Thickness(6, 2, 6, 2),
                 CornerRadius = new CornerRadius(4),
@@ -400,11 +400,11 @@ namespace MyResearchAssistant.Services
                 var dp = new DataPackage();
                 dp.SetText(cleanLatex);
                 Clipboard.SetContent(dp);
-                copyBtn.Content = "✅ Copied";
+                copyBtn.Content = "Copied";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (ts, te) =>
                 {
-                    copyBtn.Content = "📋 LaTeX";
+                    copyBtn.Content = "Copy LaTeX";
                     timer.Stop();
                 };
                 timer.Start();

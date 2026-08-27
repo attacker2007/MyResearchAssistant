@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MyResearchAssistant.Views.ResearchSearchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:MyResearchAssistant.Models"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <Grid Padding="24,16,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOP HEADER & SEARCH HERO -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="6" Width="28" Height="28">
+                        <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Literature &amp; Resource Discovery" Style="{StaticResource TitleTextBlockStyle}" FontWeight="Bold"/>
+                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12" Padding="8,2,8,2" VerticalAlignment="Center">
+                        <TextBlock Text="arXiv • Semantic Scholar • CrossRef • OpenAlex • PubMed" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="Search millions of scholarly papers, preprints, datasets, and statistics. Generate Zotero-ready BibTeX/RIS references and download full-text PDFs."
+                           Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontSize="12"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Click="OpenDownloadsFolder_Click" ToolTipService.ToolTip="Open local downloads folder">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="12"/>
+                        <TextBlock Text="Downloads Folder" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- SEARCH INPUT BOX & SUGGESTIONS BAR -->
+        <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" 
+                CornerRadius="10" Padding="16,14,16,14" Margin="0,0,0,12">
+            <StackPanel Spacing="10">
+                <!-- Search Input Line -->
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox x:Name="SearchQueryBox" 
+                             PlaceholderText="Search title, keywords, authors, topics, DOI, or research question (e.g. 'Retrieval Augmented Generation', 'CRISPR Cas9')..." 
+                             FontSize="14"
+                             KeyDown="SearchQueryBox_KeyDown"
+                             VerticalAlignment="Center"/>
+
+                    <Button x:Name="SearchExecuteButton" 
+                            Grid.Column="1" 
+                            Style="{StaticResource AccentButtonStyle}" 
+                            Click="SearchButton_Click" 
+                            Padding="20,8,20,8" 
+                            CornerRadius="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE721;" FontSize="13"/>
+                            <TextBlock Text="Search Literature" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Research Topic Suggestion Pills -->
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Suggested Topics:" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" FontWeight="SemiBold" Margin="0,0,4,0"/>
+                        <Button Content="LLMs &amp; Reasoning" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Retrieval Augmented Generation" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Quantum Computing" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="CRISPR &amp; Gene Editing" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Climate Change Mitigation" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Neuroscience &amp; Brain Networks" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Macroeconomic Indicators" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                        <Button Content="Graph Neural Networks" Click="TopicChip_Click" FontSize="11" Padding="8,4,8,4" CornerRadius="12"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- FILTERS & BATCH ACTIONS TOOLBAR -->
+        <Border Grid.Row="2" Background="{ThemeResource LayerFillColorDefaultBrush}" 
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" 
+                CornerRadius="8" Padding="12,10,12,10" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Granular Search Filters -->
+                <StackPanel Orientation="Horizontal" Spacing="12" Grid.Column="0" VerticalAlignment="Center">
+                    <ComboBox x:Name="SourceFilterCombo" Header="Source" Width="180" SelectionChanged="FilterOrSortChanged">
+                        <ComboBoxItem Content="All Sources (5 in 1)" IsSelected="True"/>
+                        <ComboBoxItem Content="Semantic Scholar"/>
+                        <ComboBoxItem Content="arXiv Preprints"/>
+                        <ComboBoxItem Content="CrossRef"/>
+                        <ComboBoxItem Content="OpenAlex"/>
+                        <ComboBoxItem Content="PubMed / Europe PMC"/>
+                    </ComboBox>
+
+                    <ComboBox x:Name="SortByCombo" Header="Sort By" Width="140" SelectionChanged="FilterOrSortChanged">
+                        <ComboBoxItem Content="Relevance" IsSelected="True"/>
+                        <ComboBoxItem Content="Most Cited"/>
+                        <ComboBoxItem Content="Newest"/>
+                        <ComboBoxItem Content="Oldest"/>
+                    </ComboBox>
+
+                    <TextBox x:Name="FromYearBox" Header="From Year" PlaceholderText="2020" Width="80" TextChanged="YearBox_TextChanged"/>
+                    <TextBox x:Name="ToYearBox" Header="To Year" PlaceholderText="2026" Width="80" TextChanged="YearBox_TextChanged"/>
+
+                    <CheckBox x:Name="OpenAccessOnlyCheck" Content="Open Access PDF Only" VerticalAlignment="Bottom" Margin="4,0,0,2" Checked="FilterOrSortChanged" Unchecked="FilterOrSortChanged"/>
+                </StackPanel>
+
+                <!-- Right: Batch Operations -->
+                <StackPanel Orientation="Horizontal" Spacing="8" Grid.Column="1" VerticalAlignment="Bottom">
+                    <Button x:Name="SelectAllButton" Content="Select All" Click="SelectAll_Click" FontSize="11" Padding="8,5,8,5" CornerRadius="4"/>
+                    <Button x:Name="ExportSelectedBibButton" Click="ExportSelectedBib_Click" FontSize="11" Padding="8,5,8,5" CornerRadius="4" ToolTipService.ToolTip="Export selected items to .bib file for Zotero / Mendeley / Overleaf">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="11"/>
+                            <TextBlock Text="Export .bib (Zotero)"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ExportSelectedRisButton" Click="ExportSelectedRis_Click" FontSize="11" Padding="8,5,8,5" CornerRadius="4" ToolTipService.ToolTip="Export selected items to .ris file">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon Glyph="&#xE898;" FontSize="11"/>
+                            <TextBlock Text="Export .ris"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DownloadAllPdfsButton" Click="DownloadSelectedPdfs_Click" Style="{StaticResource AccentButtonStyle}" FontSize="11" Padding="10,5,10,5" CornerRadius="4">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon Glyph="&#xE896;" FontSize="11"/>
+                            <TextBlock Text="Download PDFs"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MAIN CONTENT AREA (RESULTS, LOADING & WELCOME STATES) -->
+        <Grid Grid.Row="3">
+
+            <!-- 1. LOADING INDICATOR -->
+            <StackPanel x:Name="LoadingPanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+                <ProgressRing IsActive="True" Width="48" Height="48"/>
+                <TextBlock x:Name="LoadingStatusText" Text="Searching arXiv, Semantic Scholar, CrossRef, OpenAlex, and PubMed..." 
+                           FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock Text="Aggregating metadata, citations, abstracts, and direct PDF download links..." 
+                           FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" HorizontalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- 2. WELCOME / EMPTY SEARCH STATE -->
+            <StackPanel x:Name="WelcomePanel" Visibility="Visible" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16" MaxWidth="600">
+                <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12" Width="64" Height="64" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE721;" FontSize="28" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Explore Global Academic Literature &amp; Resources" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="Enter any research topic, paper title, author name, or DOI to search across open repositories, retrieve complete BibTeX &amp; RIS entries for Zotero, download full-text PDFs, and index them into your local AI knowledgebase."
+                           FontSize="13" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
+                
+                <!-- Feature Highlights Card -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,8,0,0">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE8A5;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Multi-Source" FontWeight="SemiBold" FontSize="12"/>
+                            </StackPanel>
+                            <TextBlock Text="arXiv, S2, CrossRef, OpenAlex, &amp; PubMed" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE8C8;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Zotero Ready" FontWeight="SemiBold" FontSize="12"/>
+                            </StackPanel>
+                            <TextBlock Text="Clean BibTeX, RIS &amp; APA/IEEE citations" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE968;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Vector RAG" FontWeight="SemiBold" FontSize="12"/>
+                            </StackPanel>
+                            <TextBlock Text="Direct PDF download &amp; LanceDB indexing" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- 3. NO RESULTS FOUND -->
+            <StackPanel x:Name="NoResultsPanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+                <FontIcon Glyph="&#xE783;" FontSize="36" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                <TextBlock Text="No papers or articles found matching your query." FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="Try broadening your search keywords, removing specific year filters, or searching by DOI." FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+            </StackPanel>
+
+            <!-- 4. SEARCH RESULTS LISTVIEW -->
+            <Grid x:Name="ResultsContainer" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Results Count & Summary Bar -->
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <TextBlock x:Name="ResultsSummaryText" Text="Found 25 results across 5 repositories" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" VerticalAlignment="Center"/>
+                </Grid>
+
+                <ListView x:Name="ResultsListView" Grid.Row="1" 
+                          SelectionMode="None"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.VerticalScrollMode="Enabled">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0,3,0,3"/>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="models:DiscoverySearchResult">
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                                    BorderThickness="1" CornerRadius="8" Padding="16,12,16,12" Margin="0,2,0,2">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Row 0: Badges, Source, Year, Citation Count, Checkbox -->
+                                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <!-- Source Badge -->
+                                            <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2,6,2">
+                                                <TextBlock Text="{x:Bind Source}" FontSize="10" FontWeight="Bold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                            </Border>
+
+                                            <!-- Resource Type Badge -->
+                                            <Border Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" CornerRadius="4" Padding="6,2,6,2">
+                                                <TextBlock Text="{x:Bind ResourceType}" FontSize="10"/>
+                                            </Border>
+
+                                            <!-- Year -->
+                                            <Border Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" CornerRadius="4" Padding="6,2,6,2">
+                                                <TextBlock Text="{x:Bind YearDisplay}" FontSize="10" FontWeight="SemiBold"/>
+                                            </Border>
+
+                                            <!-- Open Access Badge -->
+                                            <Border Background="#107C41" CornerRadius="4" Padding="6,2,6,2" Visibility="{x:Bind IsOpenAccess, Mode=OneWay}">
+                                                <StackPanel Orientation="Horizontal" Spacing="3">
+                                                    <FontIcon Glyph="&#xE72E;" FontSize="9" Foreground="White"/>
+                                                    <TextBlock Text="Open Access" FontSize="10" Foreground="White" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Citation Count Badge -->
+                                        <Border Grid.Column="2" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12" Padding="8,2,8,2">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <FontIcon Glyph="&#xE734;" FontSize="10" Foreground="Goldenrod"/>
+                                                <TextBlock Text="{x:Bind CitationCountFormatted}" FontSize="10" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Row 1: Title & Authors -->
+                                    <StackPanel Grid.Row="1" Spacing="4">
+                                        <TextBlock Text="{x:Bind Title}" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                        <TextBlock Text="{x:Bind AuthorsFormatted}" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextTrimming="CharacterEllipsis"/>
+                                        
+                                        <!-- Venue & DOI info -->
+                                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2,0,0">
+                                            <TextBlock Text="{x:Bind Venue}" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="400" Visibility="{x:Bind HasVenue, Mode=OneWay}"/>
+                                            <TextBlock Text="{x:Bind Doi}" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Visibility="{x:Bind HasDoi, Mode=OneWay}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Row 2: Abstract (Expandable) -->
+                                    <StackPanel Grid.Row="2" Margin="0,8,0,8" Visibility="{x:Bind HasAbstract, Mode=OneWay}">
+                                        <TextBlock Text="{x:Bind Abstract}" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" 
+                                                   TextWrapping="Wrap" MaxLines="3" IsTextSelectionEnabled="True" x:Name="AbstractTextControl"/>
+                                    </StackPanel>
+
+                                    <!-- Row 3: Action Buttons & Live Download Progress -->
+                                    <Grid Grid.Row="3" Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- Live Download / Import Progress indicator -->
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Visibility="{x:Bind IsDownloading, Mode=OneWay}">
+                                            <ProgressRing IsActive="True" Width="14" Height="14"/>
+                                            <ProgressBar Value="{x:Bind DownloadProgress, Mode=OneWay}" Maximum="100" Width="120" Height="4"/>
+                                            <TextBlock Text="{x:Bind DownloadProgressText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                        </StackPanel>
+
+                                        <!-- Action Buttons Toolbar -->
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <!-- Download / Open PDF Button -->
+                                            <Button Click="DownloadPdf_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" 
+                                                    Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Download full-text Open Access PDF">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE896;" FontSize="11"/>
+                                                    <TextBlock Text="{x:Bind DownloadButtonLabel, Mode=OneWay}"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- Copy BibTeX -->
+                                            <Button Click="CopyBibTex_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" ToolTipService.ToolTip="Copy BibTeX entry for Zotero / Overleaf">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE8C8;" FontSize="11"/>
+                                                    <TextBlock Text="BibTeX"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- Citation Inspector Dialog -->
+                                            <Button Click="ViewCitations_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" ToolTipService.ToolTip="View APA, IEEE, MLA &amp; RIS citations">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE8D2;" FontSize="11"/>
+                                                    <TextBlock Text="Citations"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- Import to Vector Library -->
+                                            <Button Click="ImportToLibrary_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" ToolTipService.ToolTip="Import into Research Library and index into LanceDB Vector Store for AI Chat">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE8B5;" FontSize="11"/>
+                                                    <TextBlock Text="Import"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- Add to Project -->
+                                            <Button Click="AddToProject_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" ToolTipService.ToolTip="Add to Research Project binder">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE8B7;" FontSize="11"/>
+                                                    <TextBlock Text="Project"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- Open Web Page / Publisher -->
+                                            <Button Click="OpenWebPage_Click" Tag="{x:Bind}" FontSize="11" Padding="8,4,8,4" CornerRadius="6" ToolTipService.ToolTip="Open paper web page or landing page">
+                                                <FontIcon Glyph="&#xE774;" FontSize="11"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+
+        </Grid>
+    </Grid>
+</Page>

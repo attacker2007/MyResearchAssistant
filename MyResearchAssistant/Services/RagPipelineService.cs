@@ -39,20 +39,11 @@ namespace MyResearchAssistant.Services
             float[] queryEmbedding = await _embeddingService.GenerateEmbeddingAsync(question);
             embeddingSw.Stop();
 
-            // 2. Vector search + keyword fallback with generous chunk limit (30 chunks) for deep literature synthesis
+            // 2. Hybrid RRF Retrieval (Dense Embeddings + BM25 Keywords)
             var retrievalSw = Stopwatch.StartNew();
             progressCallback?.Invoke("Searching knowledge base for relevant paper excerpts across library...");
-            List<TextChunk> relevantChunks;
             const int searchLimit = 30;
-
-            if (queryEmbedding != null && queryEmbedding.Length > 0)
-            {
-                relevantChunks = await _lanceDb.SearchAsync(queryEmbedding, limit: searchLimit, allowedDocIds: allowedDocIds);
-            }
-            else
-            {
-                relevantChunks = await _lanceDb.SearchByKeywordAsync(question, limit: searchLimit, allowedDocIds: allowedDocIds);
-            }
+            var relevantChunks = await _lanceDb.SearchHybridAsync(queryEmbedding, question, limit: searchLimit, allowedDocIds: allowedDocIds);
             retrievalSw.Stop();
 
             // Fetch library papers to supplement context with full paper abstracts and metadata
@@ -163,7 +154,7 @@ namespace MyResearchAssistant.Services
 
                 foreach (var catGroup in categories)
                 {
-                    contextBuilder.AppendLine($"\n📁 Collection: {catGroup.Key} ({catGroup.Count()} papers):");
+                    contextBuilder.AppendLine($"\nCollection: {catGroup.Key} ({catGroup.Count()} papers):");
                     foreach (var paper in catGroup)
                     {
                         var yr = !string.IsNullOrWhiteSpace(paper.Year) ? $" ({paper.Year})" : "";
@@ -205,16 +196,16 @@ GUIDELINES FOR ANSWERING:
 
 OUTPUT FORMAT REQUIREMENTS:
 Structure your response in clean Markdown using these distinct sections:
-### 📌 Executive Summary
+### Executive Summary
 (A clear, insightful summary of the core answer in 2-3 sentences)
 
-### 📊 Comprehensive Literature Analysis
+### Comprehensive Literature Analysis
 (Detailed, multi-paragraph academic synthesis organized into clear thematic subsections with explanations, bullet points, and source citations)
 
-### 📑 Key Evidence & Direct Quotes
+### Key Evidence & Direct Quotes
 (Key direct excerpts and verifiable evidence referenced with [Source X])
 
-### 🏷️ Topic Tags
+### Topic Tags
 (3-6 relevant conceptual tags, e.g. #QuantumMechanics #NoCloningTheorem #QuantumInformation)";
 
             var fullPrompt = $"Provided Research Context & Excerpts:\n{contextBuilder}\n\nUser Question: {question}\n\nDetailed Comprehensive Research Answer:";

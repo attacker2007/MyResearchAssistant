@@ -48,6 +48,159 @@ namespace MyResearchAssistant.Services
             return false;
         }
 
+        public static async Task<bool> ExportToObsidianMarkdownAsync(string title, string content, string defaultFileName, List<string>? tags = null)
+        {
+            try
+            {
+                var picker = new FileSavePicker();
+                var hwnd = WindowNative.GetWindowHandle(App.MainWindowInstance);
+                InitializeWithWindow.Initialize(picker, hwnd);
+
+                picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
+                picker.FileTypeChoices.Add("Obsidian Markdown Note", new List<string> { ".md" });
+                picker.SuggestedFileName = SanitizeFileName(defaultFileName);
+
+                var file = await picker.PickSaveFileAsync();
+                if (file != null)
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine("---");
+                    sb.AppendLine($"title: \"{title.Replace("\"", "\\\"")}\"");
+                    sb.AppendLine($"date: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                    sb.AppendLine("tags:");
+                    sb.AppendLine("  - research");
+                    sb.AppendLine("  - literature-review");
+                    if (tags != null)
+                    {
+                        foreach (var tag in tags)
+                        {
+                            sb.AppendLine($"  - {Regex.Replace(tag.ToLowerInvariant(), @"[^a-z0-9\-]", "-")}");
+                        }
+                    }
+                    sb.AppendLine("source: MyResearchAssistant");
+                    sb.AppendLine("---");
+                    sb.AppendLine();
+                    sb.AppendLine($"# {title}");
+                    sb.AppendLine();
+
+                    // Convert standard citations to Obsidian [[wikilinks]]
+                    var obsidianContent = Regex.Replace(content, @"\[([A-Za-z0-9\s,\.\-]+)\](?!\()", m => $"[[{m.Groups[1].Value.Trim()}]]");
+                    sb.AppendLine(obsidianContent);
+
+                    await Windows.Storage.FileIO.WriteTextAsync(file, sb.ToString(), Windows.Storage.Streams.UnicodeEncoding.Utf8);
+                    return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        public static async Task<bool> ExportToLatexPaperBundleAsync(string title, string content, string defaultFileName, List<string>? bibtexEntries = null)
+        {
+            try
+            {
+                var picker = new FileSavePicker();
+                var hwnd = WindowNative.GetWindowHandle(App.MainWindowInstance);
+                InitializeWithWindow.Initialize(picker, hwnd);
+
+                picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
+                picker.FileTypeChoices.Add("LaTeX Document Source", new List<string> { ".tex" });
+                picker.FileTypeChoices.Add("LaTeX Paper Bundle (ZIP)", new List<string> { ".zip" });
+                picker.SuggestedFileName = SanitizeFileName(defaultFileName);
+
+                var file = await picker.PickSaveFileAsync();
+                if (file != null)
+                {
+                    var texDoc = GenerateLatexSource(title, content);
+
+                    if (file.FileType.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var ms = new MemoryStream();
+                        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                        {
+                            var mainTex = zip.CreateEntry("main.tex");
+                            using (var tw = new StreamWriter(mainTex.Open(), Encoding.UTF8))
+                            {
+                                tw.Write(texDoc);
+                            }
+
+                            if (bibtexEntries != null && bibtexEntries.Count > 0)
+                            {
+                                var refBib = zip.CreateEntry("references.bib");
+                                using (var bw = new StreamWriter(refBib.Open(), Encoding.UTF8))
+                                {
+                                    bw.Write(string.Join("\n\n", bibtexEntries));
+                                }
+                            }
+                        }
+
+                        using var fs = await file.OpenStreamForWriteAsync();
+                        fs.SetLength(0);
+                        var bytes = ms.ToArray();
+                        await fs.WriteAsync(bytes, 0, bytes.Length);
+                    }
+                    else
+                    {
+                        await Windows.Storage.FileIO.WriteTextAsync(file, texDoc, Windows.Storage.Streams.UnicodeEncoding.Utf8);
+                    }
+                    return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        private static string GenerateLatexSource(string title, string markdown)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("\\documentclass[11pt,a4paper]{article}");
+            sb.AppendLine("\\usepackage[utf8]{inputenc}");
+            sb.AppendLine("\\usepackage{amsmath,amssymb,amsfonts}");
+            sb.AppendLine("\\usepackage{booktabs}");
+            sb.AppendLine("\\usepackage{graphicx}");
+            sb.AppendLine("\\usepackage{hyperref}");
+            sb.AppendLine("\\usepackage{cite}");
+            sb.AppendLine("\\usepackage{geometry}");
+            sb.AppendLine("\\geometry{margin=1in}");
+            sb.AppendLine();
+            sb.AppendLine($"\\title{{{title}}}");
+            sb.AppendLine("\\author{Generated via MyResearchAssistant}");
+            sb.AppendLine($"\\date{{{DateTime.Now:MMMM d, yyyy}}}");
+            sb.AppendLine();
+            sb.AppendLine("\\begin{document}");
+            sb.AppendLine("\\maketitle");
+            sb.AppendLine();
+
+            // Format markdown headers into \section and \subsection
+            var lines = markdown.Split('\n');
+            foreach (var rawLine in lines)
+            {
+                var line = rawLine.TrimEnd();
+                if (line.StartsWith("### "))
+                {
+                    sb.AppendLine($"\\subsubsection{{{line.Substring(4).Trim()}}}");
+                }
+                else if (line.StartsWith("## "))
+                {
+                    sb.AppendLine($"\\subsection{{{line.Substring(3).Trim()}}}");
+                }
+                else if (line.StartsWith("# "))
+                {
+                    sb.AppendLine($"\\section{{{line.Substring(2).Trim()}}}");
+                }
+                else
+                {
+                    sb.AppendLine(line);
+                }
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("\\bibliographystyle{IEEEtran}");
+            sb.AppendLine("\\bibliography{references}");
+            sb.AppendLine("\\end{document}");
+            return sb.ToString();
+        }
+
         public static async Task<bool> ExportToWordDocxAsync(string title, string content, string defaultFileName, string? author = "My Research Assistant")
         {
             try

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.UI.Xaml;
 using Serilog;
 using System;
+using System.IO;
 using MyResearchAssistant.Services;
 
 namespace MyResearchAssistant;
@@ -14,6 +15,31 @@ public partial class App : Application
 
     public App()
     {
+        // Global exception logging
+        this.UnhandledException += (s, e) =>
+        {
+            try
+            {
+                var msg = $"[App.UnhandledException] {e.Message}\n{e.Exception}\n{e.Exception?.StackTrace}";
+                Log.Error(e.Exception, "Unhandled XAML exception: {Message}", e.Message);
+                File.AppendAllText("crash_log.txt", $"{DateTime.Now}: {msg}\n\n");
+            }
+            catch { }
+            e.Handled = true;
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+        {
+            try
+            {
+                var ex = e.ExceptionObject as Exception;
+                var msg = $"[AppDomain.UnhandledException] {ex?.Message}\n{ex?.StackTrace}";
+                Log.Error(ex, "Unhandled AppDomain exception");
+                File.AppendAllText("crash_log.txt", $"{DateTime.Now}: {msg}\n\n");
+            }
+            catch { }
+        };
+
         // Configure dedicated WebView2 user data folder for unpackaged WinUI 3
         try
         {
@@ -63,6 +89,10 @@ public partial class App : Application
                 services.AddSingleton<IKnowledgeGraphService, KnowledgeGraphService>();
                 services.AddSingleton<IAssistantToolsService, AssistantToolsService>();
                 services.AddSingleton<ISourceMiniChatService, SourceMiniChatService>();
+                services.AddHttpClient<IScholarlyEnrichmentService, ScholarlyEnrichmentService>();
+                services.AddHttpClient<IAcademicDiscoveryService, AcademicDiscoveryService>();
+                services.AddSingleton<ISynthesisService, SynthesisService>();
+                services.AddSingleton<ITextToSpeechService, TextToSpeechService>();
             })
             .Build();
     }
@@ -71,19 +101,27 @@ public partial class App : Application
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        _window = new MainWindow();
-        MainWindowInstance = _window;
-        _window.Activate();
-
-        // Background pre-load of persisted vector chunks
-        System.Threading.Tasks.Task.Run(async () =>
+        try
         {
-            try
+            _window = new MainWindow();
+            MainWindowInstance = _window;
+            _window.Activate();
+
+            // Background pre-load of persisted vector chunks
+            System.Threading.Tasks.Task.Run(async () =>
             {
-                var lanceDb = Host.Services.GetRequiredService<ILanceDbService>();
-                await lanceDb.InitializeAsync();
-            }
-            catch { }
-        });
+                try
+                {
+                    var lanceDb = Host.Services.GetRequiredService<ILanceDbService>();
+                    await lanceDb.InitializeAsync();
+                }
+                catch { }
+            });
+        }
+        catch (Exception ex)
+        {
+            File.AppendAllText("crash_log.txt", $"{DateTime.Now}: [OnLaunched Exception] {ex.Message}\n{ex.StackTrace}\n\n");
+            throw;
+        }
     }
 }

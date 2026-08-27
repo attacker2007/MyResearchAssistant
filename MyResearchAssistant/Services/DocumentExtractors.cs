@@ -30,11 +30,11 @@ namespace MyResearchAssistant.Services
                 Year = DateTime.Now.Year
             };
 
-            var extractTask = Task.Run(() =>
+            await Task.Run(() =>
             {
                 try
                 {
-                    using var pdf = PdfDocument.Open(filePath);
+                    using var pdf = PdfDocument.Open(filePath, new ParsingOptions { ClipPaths = false });
                     if (!string.IsNullOrWhiteSpace(pdf.Information.Title))
                     {
                         doc.Title = pdf.Information.Title;
@@ -62,10 +62,6 @@ namespace MyResearchAssistant.Services
                 }
                 catch { }
             });
-
-            // Allow up to 60 seconds per document to support large textbooks
-            var timeoutTask = Task.Delay(60000);
-            await Task.WhenAny(extractTask, timeoutTask);
 
             return doc;
         }

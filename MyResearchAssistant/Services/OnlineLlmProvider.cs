@@ -35,7 +35,7 @@ namespace MyResearchAssistant.Services
         {
             if (string.IsNullOrWhiteSpace(apiKey))
             {
-                return "⚠️ **Cloud AI API Key Required**\n\nTo use the API-based research assistant, please enter your API key in **⚙️ Settings > Online Cloud Model** (OpenRouter, DeepSeek, Google Gemini, or OpenAI API key).";
+                return "**Cloud AI API Key Required**\n\nTo use the API-based research assistant, please enter your API key in **Settings > Online Cloud Model** (OpenRouter, DeepSeek, Google Gemini, or OpenAI API key).";
             }
 
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
@@ -81,14 +81,14 @@ namespace MyResearchAssistant.Services
                     
                     if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     {
-                        return $"❌ **API Key Authentication Failed ({response.StatusCode})**\n\nPlease check that your API key is valid in ⚙️ Settings.";
+                        return $"**API Key Authentication Failed ({response.StatusCode})**\n\nPlease check that your API key is valid in Settings.";
                     }
                     if ((int)response.StatusCode == 429)
                     {
-                        return "❌ **API Rate Limit Exceeded (429)**\n\nThe selected model is currently receiving high traffic. Please try again in a few seconds or switch models in Settings (e.g. Gemini 2.0 Flash or Llama 3.3).";
+                        return "**API Rate Limit Exceeded (429)**\n\nThe selected model is currently receiving high traffic. Please try again in a few seconds or switch models in Settings (e.g. Gemini 2.0 Flash or Llama 3.3).";
                     }
 
-                    return $"❌ **API Error ({response.StatusCode})**: {responseContent}";
+                    return $"**API Error ({response.StatusCode})**: {responseContent}";
                 }
 
                 using var doc = JsonDocument.Parse(responseContent);
@@ -110,16 +110,16 @@ namespace MyResearchAssistant.Services
                     }
                 }
 
-                return "⚠️ Empty response returned from Online AI Provider. Please try asking again or switch model.";
+                return "Empty response returned from Online AI Provider. Please try asking again or switch model.";
             }
             catch (OperationCanceledException)
             {
-                return "⏱️ **Request Timed Out**: The online AI model took longer than 10 minutes to respond. Please check your network connection or switch to a faster model.";
+                return "**Request Timed Out**: The online AI model took longer than 10 minutes to respond. Please check your network connection or switch to a faster model.";
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to call Online LLM Provider");
-                return $"❌ **Connection Error**: Failed to communicate with Cloud AI API: {ex.Message}";
+                return $"**Connection Error**: Failed to communicate with Cloud AI API: {ex.Message}";
             }
         }
     }

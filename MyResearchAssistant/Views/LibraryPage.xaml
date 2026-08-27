@@ -19,7 +19,7 @@
         <TabView.TabItems>
             
             <!-- Default Persistent Tab: Full Library View -->
-            <TabViewItem Header="📚 Library &amp; Overview" IsClosable="False">
+            <TabViewItem Header="Library &amp; Overview" IsClosable="False">
                 <Grid Padding="20,12,20,16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -42,6 +42,13 @@
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                            <Button Click="SearchOnlinePapers_Click" ToolTipService.ToolTip="Search and discover articles, papers, and preprints online">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE721;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Discover Online"/>
+                                </StackPanel>
+                            </Button>
+
                             <Button x:Name="ImportDocButton" Style="{StaticResource AccentButtonStyle}" Click="ImportPdfButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE8B5;" FontSize="13"/>
@@ -49,6 +56,13 @@
                                 </StackPanel>
                             </Button>
                             
+                            <Button Click="GenerateSynthesisMatrix_Click" ToolTipService.ToolTip="Generate multi-paper comparative literature matrix">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE968;" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Literature Matrix"/>
+                                </StackPanel>
+                            </Button>
+
                             <Button x:Name="SyncButton" Click="SyncButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon x:Name="SyncIcon" Glyph="&#xE895;" FontSize="13"/>
@@ -107,7 +121,12 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="SearchBox" PlaceholderText="Search title, author, category, abstract..." TextChanged="FilterControls_Changed" Grid.Column="0" Margin="0,0,10,0"/>
                                 <ComboBox x:Name="CategoryFilterComboBox" Header="Category / Collection" Width="180" SelectionChanged="FilterControls_Changed" Grid.Column="1" Margin="0,0,10,0"/>
-                                <Button x:Name="ChatWithCollectionButton" Click="ChatWithCollection_Click" Content="💬 Chat Scope" ToolTipService.ToolTip="Chat with this specific Collection" Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Bottom" Padding="10,6,10,6" CornerRadius="4"/>
+                                <Button x:Name="ChatWithCollectionButton" Click="ChatWithCollection_Click" ToolTipService.ToolTip="Chat with this specific Collection" Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Bottom" Padding="10,6,10,6" CornerRadius="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon Glyph="&#xE8BD;" FontSize="12"/>
+                                        <TextBlock Text="Chat Scope"/>
+                                    </StackPanel>
+                                </Button>
                                 <TextBox x:Name="FromYearBox" Header="From" PlaceholderText="2020" TextChanged="FilterControls_Changed" Grid.Column="3" Margin="0,0,8,0"/>
                                 <TextBox x:Name="ToYearBox" Header="To" PlaceholderText="2026" TextChanged="FilterControls_Changed" Grid.Column="4"/>
                             </Grid>
@@ -179,16 +198,26 @@
                                             </StackPanel>
                                         </StackPanel>
 
-                                        <!-- Actions (Open Tab, Add to Project, BibTeX, Edit) -->
+                                        <!-- Actions (Open Tab, Add to Project, BibTeX, Edit, Delete) -->
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0">
-                                            <Button Content="📄 Open Tab" Click="OpenPaperInTab_Click" Tag="{Binding}" 
+                                            <Button Content="Open Tab" Click="OpenPaperInTab_Click" Tag="{Binding}" 
                                                     Style="{StaticResource AccentButtonStyle}" FontSize="11" Padding="10,5,10,5" CornerRadius="6"/>
-                                            <Button Content="➕ Project" Click="AddToProject_Click" Tag="{Binding}" 
+                                            <Button Content="Add to Project" Click="AddToProject_Click" Tag="{Binding}" 
                                                     FontSize="11" Padding="8,5,8,5" CornerRadius="6" ToolTipService.ToolTip="Add to Research Project"/>
-                                            <Button Content="📋 BibTeX" Click="CopyBibTex_Click" Tag="{Binding}" 
+                                            <Button Content="BibTeX" Click="CopyBibTex_Click" Tag="{Binding}" 
                                                     FontSize="11" Padding="8,5,8,5" CornerRadius="6"/>
-                                            <Button Content="✏️ Edit" Click="EditPaper_Click" Tag="{Binding}" 
+                                            <Button Content="Enrich" Click="EnrichPaper_Click" Tag="{Binding}" 
+                                                    FontSize="11" Padding="8,5,8,5" CornerRadius="6" ToolTipService.ToolTip="Auto-enrich DOI, abstract &amp; BibTeX from CrossRef / Semantic Scholar"/>
+                                            <Button Content="Edit" Click="EditPaper_Click" Tag="{Binding}" 
                                                     FontSize="11" Padding="8,5,8,5" CornerRadius="6"/>
+                                            <Button Click="DeletePaper_Click" Tag="{Binding}" 
+                                                    Visibility="{Binding IsCustom}" FontSize="11" Padding="8,5,8,5" CornerRadius="6" 
+                                                    ToolTipService.ToolTip="Delete Custom Source">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xE74D;" FontSize="11" Foreground="IndianRed"/>
+                                                    <TextBlock Text="Delete" FontSize="11" Foreground="IndianRed"/>
+                                                </StackPanel>
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

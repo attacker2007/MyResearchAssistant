@@ -1,0 +1,66 @@
+<Page
+    x:Class="MyResearchAssistant.Views.KnowledgeGraphPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Header & Toolbar -->
+        <Border Grid.Row="0" 
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" 
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                BorderThickness="0,0,0,1" 
+                Padding="24,14,24,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Title & Stats -->
+                <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                    <Border Background="#6B297A" CornerRadius="8" Width="38" Height="38">
+                        <FontIcon Glyph="&#xE968;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="Knowledge &amp; Citation Graph" FontWeight="Bold" FontSize="18" VerticalAlignment="Center"/>
+                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="GraphStatsBadge" Text="Loading..." FontSize="10" FontWeight="Bold" Foreground="White"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Interactive network mapping papers, authors, research projects, and shared topic clusters." FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Right: Actions -->
+                <StackPanel Orientation="Horizontal" Spacing="8" Grid.Column="1" VerticalAlignment="Center">
+                    <Button Click="RefreshGraph_Click" ToolTipService.ToolTip="Recalculate &amp; reload graph">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE72C;" FontSize="12"/>
+                            <TextBlock Text="Refresh" FontSize="12"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main Graph Canvas (WebView2) -->
+        <Grid Grid.Row="1">
+            <WebView2 x:Name="GraphWebView" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+
+            <!-- Loading Indicator -->
+            <StackPanel x:Name="LoadingRing" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+                <ProgressRing IsActive="True" Width="44" Height="44"/>
+                <TextBlock Text="Synthesizing library knowledge graph..." FontSize="13" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Page>

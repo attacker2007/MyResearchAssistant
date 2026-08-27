@@ -1,0 +1,393 @@
+<Page
+    x:Class="MyResearchAssistant.Views.HomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:MyResearchAssistant.Views"
+    xmlns:models="using:MyResearchAssistant.Models"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Loaded="Page_Loaded">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="24" Padding="32,24,32,36" MaxWidth="1300" HorizontalAlignment="Stretch">
+
+            <!-- HERO HEADER BANNER (PowerToys / VS Code Welcome Style) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="28,24,28,24">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE8F1;" FontSize="28" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="My Research Assistant" FontSize="26" FontWeight="Bold"/>
+                            
+                            <!-- Version Badge -->
+                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}" 
+                                    CornerRadius="12" Padding="10,3,10,3" VerticalAlignment="Center">
+                                <TextBlock x:Name="HeroVersionBadge" Text="v1.3.0" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                            </Border>
+
+                            <!-- Channel Badge -->
+                            <Border Background="{ThemeResource LayerFillColorDefaultBrush}" 
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                                    BorderThickness="1"
+                                    CornerRadius="12" Padding="8,3,8,3" VerticalAlignment="Center">
+                                <TextBlock Text="Preview" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                            </Border>
+                        </StackPanel>
+
+                        <TextBlock Text="Intelligent literature synthesis, deep reasoning research assistant, and hybrid vector knowledgebase."
+                                   FontSize="14" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+
+                        <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,6,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Ellipse Width="8" Height="8" Fill="#107C41"/>
+                                <TextBlock x:Name="SystemStatusText" Text="System Ready" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                            </StackPanel>
+                            <TextBlock Text="•" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                            <TextBlock x:Name="CurrentDateText" Text="February 2026" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Header Quick Info Right -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="8">
+                        <Button Click="QuickStartChat_Click" Style="{StaticResource AccentButtonStyle}" Padding="16,8,16,8" CornerRadius="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE8BD;" FontSize="14"/>
+                                <TextBlock Text="Start Research Chat" FontWeight="SemiBold" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- QUICK START ACTIONS GRID (PowerToys / VS Code Action Cards) -->
+            <StackPanel Spacing="12">
+                <TextBlock Text="Quick Actions" FontSize="18" FontWeight="SemiBold"/>
+
+                <Grid ColumnSpacing="14" RowSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Card 1: Explore Literature -->
+                    <Button Grid.Column="0" Click="QuickSearchPapers_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Padding="16,14,16,14" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="6" Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE721;" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="Explore Papers" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="Search arXiv, S2, CrossRef &amp; OpenAlex for BibTeX &amp; PDFs." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Card 2: Research Chat -->
+                    <Button Grid.Column="1" Click="QuickStartChat_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Padding="16,14,16,14" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Background="#0078D4" CornerRadius="6" Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE8BD;" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="New Chat" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="Ask questions with Deep Reasoning (&lt;think&gt;) or Light models." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Card 3: Import Document -->
+                    <Button Grid.Column="2" Click="QuickImportDoc_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Padding="16,14,16,14" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Background="#107C41" CornerRadius="6" Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE898;" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="Import Doc" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="Index PDFs, DOCX, Markdown or HTML into vector store." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Card 4: Research Project -->
+                    <Button Grid.Column="3" Click="QuickNewProject_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Padding="16,14,16,14" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Background="#6B297A" CornerRadius="6" Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE8B7;" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="New Project" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="Create a project binder with notes, sources, and annotations." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Card 5: Zotero Sync -->
+                    <Button Grid.Column="4" Click="QuickSyncZotero_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Padding="16,14,16,14" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Background="#D83B01" CornerRadius="6" Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE895;" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="Sync Zotero" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="Synchronize collections, metadata, and local PDF files." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </StackPanel>
+
+            <!-- MAIN CONTENT 2-COLUMN SECTION -->
+            <Grid ColumnSpacing="24">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.4*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT COLUMN: RECENT ACTIVITIES & WORKSPACES -->
+                <StackPanel Grid.Column="0" Spacing="20">
+
+                    <!-- Recent Projects Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,18,20,18">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8B7;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Recent Projects" FontSize="16" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <HyperlinkButton Grid.Column="1" Content="View All Projects →" Click="ViewAllProjects_Click" FontSize="12"/>
+                            </Grid>
+
+                            <ListView x:Name="RecentProjectsList" SelectionMode="None">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ProjectModel">
+                                        <Grid Padding="8,8,8,8" Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="3">
+                                                <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                                    <TextBlock Text="{x:Bind FormattedUpdatedAt}" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                                    <TextBlock Text="•" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                                    <TextBlock Text="{x:Bind ResourceCount, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                                    <TextBlock Text="resources" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="Open" Tag="{x:Bind Id}" Click="OpenProjectItem_Click" FontSize="11" Padding="10,4,10,4" CornerRadius="6" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+
+                            <TextBlock x:Name="NoProjectsNotice" Text="No research projects created yet. Click 'New Project' above to create one." 
+                                       FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Visibility="Collapsed" FontStyle="Italic"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recent Chat Sessions Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,18,20,18">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8BD;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Recent Chat Sessions" FontSize="16" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <HyperlinkButton Grid.Column="1" Content="Open Chat →" Click="OpenChatPage_Click" FontSize="12"/>
+                            </Grid>
+
+                            <ListView x:Name="RecentChatsList" SelectionMode="None">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ChatSession">
+                                        <Grid Padding="8,8,8,8" Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="3">
+                                                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{x:Bind UpdatedAt}" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="Resume" Tag="{x:Bind Id}" Click="ResumeChat_Click" Style="{StaticResource AccentButtonStyle}" FontSize="11" Padding="10,4,10,4" CornerRadius="6" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+
+                            <TextBlock x:Name="NoChatsNotice" Text="No recent chat sessions. Start a new chat to begin exploring research papers." 
+                                       FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Visibility="Collapsed" FontStyle="Italic"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recent Library Documents Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,18,20,18">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8A5;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Recent Library Documents" FontSize="16" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <HyperlinkButton Grid.Column="1" Content="Browse Library →" Click="BrowseLibrary_Click" FontSize="12"/>
+                            </Grid>
+
+                            <ListView x:Name="RecentPapersList" SelectionMode="None">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:PaperModel">
+                                        <Grid Padding="8,8,8,8" Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="3">
+                                                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{x:Bind Author}" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                                    <TextBlock Text="•" FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                                    <TextBlock Text="{x:Bind Category}" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="View" Tag="{x:Bind}" Click="OpenPaperItem_Click" FontSize="11" Padding="10,4,10,4" CornerRadius="6" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- RIGHT COLUMN: SYSTEM TELEMETRY, DIAGNOSTICS & WHAT'S NEW -->
+                <StackPanel Grid.Column="1" Spacing="20">
+
+                    <!-- System & AI Diagnostics Card (PowerToys style) -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,18,20,18">
+                        <StackPanel Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE9D9;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="System &amp; AI Status" FontSize="16" FontWeight="SemiBold"/>
+                            </StackPanel>
+
+                            <Grid RowSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- AI Engine -->
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="AI Provider:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="AiProviderSummaryText" Grid.Row="0" Grid.Column="1" Text="Multi-Provider Orchestrator" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+
+                                <!-- Vector Store -->
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Vector DB:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="VectorDbSummaryText" Grid.Row="1" Grid.Column="1" Text="LanceDB Hybrid Vector Store" FontSize="12" FontWeight="SemiBold"/>
+
+                                <!-- Library Papers -->
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Library Papers:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="TotalPapersCountText" Grid.Row="2" Grid.Column="1" Text="0 Documents" FontSize="12" FontWeight="SemiBold"/>
+
+                                <!-- Projects -->
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Projects:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="TotalProjectsCountText" Grid.Row="3" Grid.Column="1" Text="0 Active Projects" FontSize="12" FontWeight="SemiBold"/>
+
+                                <!-- Runtime Environment -->
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Platform:" FontSize="12" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="PlatformInfoText" Grid.Row="4" Grid.Column="1" Text=".NET 8.0 • Windows App SDK" FontSize="12" FontWeight="SemiBold"/>
+                            </Grid>
+
+                            <Button Click="OpenSettings_Click" HorizontalAlignment="Stretch" Margin="0,6,0,0" Padding="10,6,10,6" CornerRadius="6">
+                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                    <FontIcon Glyph="&#xE713;" FontSize="12"/>
+                                    <TextBlock Text="Configure AI Providers &amp; Keys" FontSize="12"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- What's New in Version Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20,18,20,18">
+                        <StackPanel Spacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE789;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock x:Name="WhatsNewTitleText" Text="What's New in v1.3.0" FontSize="16" FontWeight="SemiBold"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="ChangelogStackPanel" Spacing="8">
+                                <!-- Populated dynamically by code-behind -->
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Research Assistant Pro Tips Card -->
+                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="18,16,18,16">
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE7BE;" FontSize="14" Foreground="#D83B01"/>
+                                <TextBlock Text="Pro Tips" FontWeight="SemiBold" FontSize="13"/>
+                            </StackPanel>
+                            <TextBlock Text="• Deep vs Light: Toggle 'Deep' for complex multi-paper synthesis with full reasoning process, or 'Light' for fast Q&amp;A." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="• Math formulas: You can copy LaTeX formulas directly using the Copy button on math cards." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="• Large books &amp; reports: Ingest multi-hundred page documents with zero laptop slowdown." FontSize="11" Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                </StackPanel>
+            </Grid>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

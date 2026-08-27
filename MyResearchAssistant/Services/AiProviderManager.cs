@@ -427,8 +427,8 @@ namespace MyResearchAssistant.Services
             // 1. Remove standard <think>...</think> blocks
             cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"<think>[\s\S]*?</think>", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-            // 2. Remove unclosed <think> blocks (in case generation stopped before closing tag)
-            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"<think>[\s\S]*$", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            // 2. Remove leading thought block that ends with </think>
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"^\s*[\s\S]*?</think>", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
             // 3. Remove [THOUGHT]...[/THOUGHT] or [THINKING]...[/THINKING] tags
             cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\[(?:thought|thinking)\][\s\S]*?\[\/(?:thought|thinking)\]", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -436,8 +436,18 @@ namespace MyResearchAssistant.Services
             // 4. Remove fenced thought code blocks (```thought ... ``` or ```thinking ... ```)
             cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"```(?:thought|thinking)[\s\S]*?```", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-            // 5. Remove "Thinking Process: ..." or "**Thinking Process:** ..." header sections if present
-            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"^(?:(?:\*\*|\*|#+ )?Thinking Process(?:\*\*|\*|:)?[\s\S]*?\n\n)", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+            // 5. Remove leading "Thinking Process: ..." block ONLY at the very start of text
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\A\s*(?:(?:\*\*|\*|#+\s*)?Thinking Process(?:\*\*|\*|:)?[\s\S]*?\n\n)", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // 6. Clean any remaining stray XML-style thought tags
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"</?(?:think|thought|thinking)>", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\[/?(?:thought|thinking)\]", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            // Fallback: If cleaning somehow stripped everything, return original text with tags stripped
+            if (string.IsNullOrWhiteSpace(cleaned))
+            {
+                cleaned = System.Text.RegularExpressions.Regex.Replace(rawText, @"</?(?:think|thought|thinking)>", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            }
 
             return cleaned.Trim();
         }

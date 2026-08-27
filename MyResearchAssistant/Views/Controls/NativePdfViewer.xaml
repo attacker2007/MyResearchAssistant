@@ -95,16 +95,38 @@
                         </ToggleButton>
                     </StackPanel>
 
-                    <!-- Right: Document Actions (BibTeX, Mini-Chat, External) -->
+                    <!-- Right: Document Actions (Read Aloud, Enrich, BibTeX, Mini-Chat, External) -->
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Grid.Column="1">
-                        <Button x:Name="BibTexButton" Click="BibTexButton_Click" Content="📋 BibTeX" FontSize="11" Padding="6,3" CornerRadius="4" Visibility="Collapsed" />
+                        <Button x:Name="ReadAloudButton" Click="ReadAloudDoc_Click" ToolTipService.ToolTip="Read paper abstract / summary aloud" FontSize="11" Padding="6,3" CornerRadius="4">
+                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                <FontIcon Glyph="&#xE767;" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Listen" FontSize="11"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="EnrichDocButton" Click="EnrichDoc_Click" ToolTipService.ToolTip="Auto-enrich paper metadata from CrossRef / Semantic Scholar" FontSize="11" Padding="6,3" CornerRadius="4">
+                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                <FontIcon Glyph="&#xE968;" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Enrich" FontSize="11"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BibTexButton" Click="BibTexButton_Click" FontSize="11" Padding="6,3" CornerRadius="4" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                <FontIcon Glyph="&#xE8C8;" FontSize="11"/>
+                                <TextBlock Text="BibTeX"/>
+                            </StackPanel>
+                        </Button>
                         <ToggleButton x:Name="AskPaperToggle" Click="AskPaperToggle_Click" ToolTipService.ToolTip="Ask questions directly to this specific paper" FontSize="11" Padding="6,3" CornerRadius="4">
                             <StackPanel Orientation="Horizontal" Spacing="3">
                                 <FontIcon Glyph="&#xE8BD;" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="💬 Ask" FontSize="11" FontWeight="SemiBold"/>
+                                <TextBlock Text="Ask" FontSize="11" FontWeight="SemiBold"/>
                             </StackPanel>
                         </ToggleButton>
-                        <Button x:Name="OpenExternalButton" Click="OpenExternalButton_Click" Content="↗ App" ToolTipService.ToolTip="Open in External PDF Viewer" FontSize="11" Padding="6,3" CornerRadius="4" />
+                        <Button x:Name="OpenExternalButton" Click="OpenExternalButton_Click" ToolTipService.ToolTip="Open in External PDF Viewer" FontSize="11" Padding="6,3" CornerRadius="4">
+                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                <FontIcon Glyph="&#xE8A7;" FontSize="11"/>
+                                <TextBlock Text="External App"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
@@ -264,19 +286,19 @@
                                   HorizontalScrollMode="Auto" VerticalScrollMode="Disabled" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                             <Button Click="QuickChip_Click" Tag="Summarize this paper's core research objectives, key contributions, and conclusions in 3 concise paragraphs." Padding="6,3" FontSize="10" CornerRadius="4">
-                                <TextBlock Text="📌 Summarize" FontSize="10"/>
+                                <TextBlock Text="Summarize" FontSize="10"/>
                             </Button>
                             <Button Click="QuickChip_Click" Tag="Explain the specific methodology, experimental setup, and dataset/framework used in this paper." Padding="6,3" FontSize="10" CornerRadius="4">
-                                <TextBlock Text="🔬 Methodology" FontSize="10"/>
+                                <TextBlock Text="Methodology" FontSize="10"/>
                             </Button>
                             <Button Click="QuickChip_Click" Tag="What are the key numerical findings, benchmark results, or primary claims in this paper?" Padding="6,3" FontSize="10" CornerRadius="4">
-                                <TextBlock Text="📊 Key Results" FontSize="10"/>
+                                <TextBlock Text="Key Results" FontSize="10"/>
                             </Button>
                             <Button Click="QuickChip_Click" Tag="What limitations, assumptions, or future work does this paper acknowledge?" Padding="6,3" FontSize="10" CornerRadius="4">
-                                <TextBlock Text="⚠️ Limitations" FontSize="10"/>
+                                <TextBlock Text="Limitations" FontSize="10"/>
                             </Button>
                             <Button Click="QuickChip_Click" Tag="Identify and explain any key mathematical formulas, equations, or theorems discussed in this paper." Padding="6,3" FontSize="10" CornerRadius="4">
-                                <TextBlock Text="📐 Equations" FontSize="10"/>
+                                <TextBlock Text="Equations" FontSize="10"/>
                             </Button>
                         </StackPanel>
                     </ScrollViewer>

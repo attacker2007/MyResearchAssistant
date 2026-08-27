@@ -245,8 +245,7 @@ namespace MyResearchAssistant.Services
                     int indentLevel = Math.Min(4, indentSpaces / 2);
                     var bulletP = new Paragraph
                     {
-                        Margin = new Thickness(14 + (indentLevel * 14), 2, 0, 2),
-                        LineStackingStrategy = LineStackingStrategy.MaxHeight
+                        Margin = new Thickness(14 + (indentLevel * 14), 2, 0, 2)
                     };
 
                     string bulletSymbol = indentLevel % 2 == 0 ? "•  " : "◦  ";
@@ -269,8 +268,7 @@ namespace MyResearchAssistant.Services
                     int indentLevel = Math.Min(4, indentSpaces / 2);
                     var numP = new Paragraph
                     {
-                        Margin = new Thickness(14 + (indentLevel * 14), 2, 0, 2),
-                        LineStackingStrategy = LineStackingStrategy.MaxHeight
+                        Margin = new Thickness(14 + (indentLevel * 14), 2, 0, 2)
                     };
 
                     numP.Inlines.Add(new Run { Text = $"{numStr}.  ", FontWeight = FontWeights.SemiBold });
@@ -285,8 +283,7 @@ namespace MyResearchAssistant.Services
                 {
                     currentParagraph = new Paragraph
                     {
-                        Margin = new Thickness(0, 3, 0, 5),
-                        LineStackingStrategy = LineStackingStrategy.MaxHeight
+                        Margin = new Thickness(0, 3, 0, 5)
                     };
                     richText.Blocks.Add(currentParagraph);
                 }
@@ -297,6 +294,35 @@ namespace MyResearchAssistant.Services
 
                 ParseInlines(currentParagraph, rawLine);
                 i++;
+            }
+
+            // Flush any unclosed code block at end of message (e.g. streaming or token-limited reasoning output)
+            if (inCodeBlock && codeBlockBuilder.Length > 0)
+            {
+                FrameworkElement container;
+                if (codeLanguage.Equals("latex", StringComparison.OrdinalIgnoreCase) ||
+                    codeLanguage.Equals("math", StringComparison.OrdinalIgnoreCase) ||
+                    codeLanguage.Equals("tex", StringComparison.OrdinalIgnoreCase))
+                {
+                    container = LatexMathHelper.CreateDisplayMathCard(codeBlockBuilder.ToString().Trim());
+                }
+                else
+                {
+                    container = CreateCodeBlockCard(codeBlockBuilder.ToString().TrimEnd(), codeLanguage);
+                }
+
+                var p = new Paragraph { Margin = new Thickness(0, 6, 0, 8) };
+                p.Inlines.Add(new InlineUIContainer { Child = container });
+                richText.Blocks.Add(p);
+            }
+
+            // Flush any unclosed math block at end of message
+            if (inMathBlock && mathBlockBuilder.Length > 0)
+            {
+                var mathCard = LatexMathHelper.CreateDisplayMathCard(mathBlockBuilder.ToString().Trim());
+                var p = new Paragraph { Margin = new Thickness(0, 6, 0, 8) };
+                p.Inlines.Add(new InlineUIContainer { Child = mathCard });
+                richText.Blocks.Add(p);
             }
         }
 
@@ -364,8 +390,7 @@ namespace MyResearchAssistant.Services
             {
                 FontSize = fontSize,
                 FontWeight = weight,
-                Margin = margin,
-                LineStackingStrategy = LineStackingStrategy.MaxHeight
+                Margin = margin
             };
 
             ParseInlines(p, text);
@@ -449,7 +474,7 @@ namespace MyResearchAssistant.Services
 
             var copyBtn = new Button
             {
-                Content = "📋 Copy",
+                Content = "Copy",
                 FontSize = 11,
                 Padding = new Thickness(8, 3, 8, 3),
                 CornerRadius = new CornerRadius(4),
@@ -461,11 +486,11 @@ namespace MyResearchAssistant.Services
                 var dp = new DataPackage();
                 dp.SetText(code);
                 Clipboard.SetContent(dp);
-                copyBtn.Content = "✅ Copied!";
+                copyBtn.Content = "Copied!";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (ts, te) =>
                 {
-                    copyBtn.Content = "📋 Copy";
+                    copyBtn.Content = "Copy";
                     timer.Stop();
                 };
                 timer.Start();
@@ -687,23 +712,30 @@ namespace MyResearchAssistant.Services
 
             // Robust tokenization regex for inlines:
             // 1. Bold Italic: ***...*** or ___...___
-            // 2. Bold: **...** or __...__
-            // 3. Italic: *...* or _..._
-            // 4. Strikethrough: ~~...~~
-            // 5. Inline Code: `...`
-            // 6. Inline LaTeX: \(...\) or $...$
-            // 7. Source citation: [Source X: ...] or [Source X] or [Paper X]
-            // 8. Markdown Link: [Title](url)
-            // 9. Auto-URL: https://... or http://...
-            var pattern = @"(\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|`[^`]+`|\\\(.+?\\\)|(?<!\\|\d)\$(?!\s)(?:[^$\n\\]|\\.)+?(?<!\s)\$(?!\d)|\[(?:Source|Doc|Paper)\s+[^\]]+\]|\[[^\]]+\]\([^\)]+\)|https?:\/\/[^\s\)\>]+)";
-            var parts = Regex.Split(text, pattern);
+            // 1. Line Breaks: <br> or <br/> or <br />
+            // 2. Bold Italic: ***...*** or ___...___
+            // 3. Bold: **...** or __...__
+            // 4. Italic: *...* or _..._
+            // 5. Strikethrough: ~~...~~
+            // 6. Inline Code: `...`
+            // 7. Inline LaTeX: \(...\) or $...$
+            // 8. Source citation: [Source X: ...] or [Source X] or [Paper X]
+            // 9. Markdown Link: [Title](url)
+            // 10. Auto-URL: https://... or http://...
+            var pattern = @"(<br\s*/?>|\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|`[^`]+`|\\\(.+?\\\)|(?<!\\|\d)\$(?!\s)(?:[^$\n\\]|\\.)+?(?<!\s)\$(?!\d)|\[(?:Source|Doc|Paper)\s+[^\]]+\]|\[[^\]]+\]\([^\)]+\)|https?:\/\/[^\s\)\>]+)";
+            var parts = Regex.Split(text, pattern, RegexOptions.IgnoreCase);
 
             foreach (var part in parts)
             {
                 if (string.IsNullOrEmpty(part)) continue;
 
+                // Explicit HTML line break (<br>, <br/>, <br />)
+                if (Regex.IsMatch(part, @"^<br\s*/?>$", RegexOptions.IgnoreCase))
+                {
+                    paragraph.Inlines.Add(new LineBreak());
+                }
                 // Inline LaTeX with \(...\)
-                if (part.StartsWith(@"\(") && part.EndsWith(@"\)") && part.Length >= 4)
+                else if (part.StartsWith(@"\(") && part.EndsWith(@"\)") && part.Length >= 4)
                 {
                     var mathSpan = LatexMathHelper.CreateInlineMathSpan(part);
                     paragraph.Inlines.Add(mathSpan);
@@ -768,7 +800,7 @@ namespace MyResearchAssistant.Services
                     var link = new Hyperlink();
                     link.Inlines.Add(new Run
                     {
-                        Text = $" 📑 {chipText} ",
+                        Text = $" [{chipText}] ",
                         FontWeight = FontWeights.SemiBold,
                         FontSize = 11.5
                     });
@@ -832,7 +864,23 @@ namespace MyResearchAssistant.Services
                         ? LatexMathHelper.FormatLatexToUnicode(part)
                         : part;
 
-                    paragraph.Inlines.Add(new Run { Text = formatted });
+                    if (formatted.Contains('\n'))
+                    {
+                        var sublines = formatted.Split('\n');
+                        for (int li = 0; li < sublines.Length; li++)
+                        {
+                            if (li > 0) paragraph.Inlines.Add(new LineBreak());
+                            var subline = sublines[li].TrimEnd('\r');
+                            if (!string.IsNullOrEmpty(subline))
+                            {
+                                paragraph.Inlines.Add(new Run { Text = subline });
+                            }
+                        }
+                    }
+                    else
+                    {
+                        paragraph.Inlines.Add(new Run { Text = formatted });
+                    }
                 }
             }
         }

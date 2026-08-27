@@ -54,7 +54,19 @@ namespace MyResearchAssistant.Views
             base.OnNavigatedTo(e);
             if (e.Parameter is string targetProjectId && !string.IsNullOrWhiteSpace(targetProjectId))
             {
-                await LoadProjectsAsync(targetProjectId);
+                if (targetProjectId == "NEW_PROJECT")
+                {
+                    await LoadProjectsAsync();
+                    NewProject_Click(this, new RoutedEventArgs());
+                }
+                else
+                {
+                    await LoadProjectsAsync(targetProjectId);
+                }
+            }
+            else if (e.Parameter is ProjectModel proj)
+            {
+                await LoadProjectsAsync(proj.Id);
             }
         }
 
@@ -433,7 +445,7 @@ namespace MyResearchAssistant.Views
             _selectedNote.UpdatedAt = DateTime.Now;
 
             await _projectService.UpdateNoteInProjectAsync(_selectedProject.Id, _selectedNote);
-            NoteStatusText.Text = "✅ Note saved!";
+            NoteStatusText.Text = "Note saved!";
         }
 
         private async void DeleteNote_Click(object sender, RoutedEventArgs e)

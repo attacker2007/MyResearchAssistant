@@ -33,6 +33,8 @@ namespace MyResearchAssistant.Views.Controls
         private readonly List<Border> _pageContainers = new();
         private readonly Dictionary<uint, BitmapImage> _renderedPagesCache = new();
         private readonly SemaphoreSlim _renderLock = new(1, 1);
+        private readonly DispatcherTimer _scrollDebounceTimer;
+        private bool _isGeneratingThumbnails;
         private CancellationTokenSource? _searchCts;
         private readonly List<int> _searchResultsPageNumbers = new();
         private int _currentSearchResultIndex = -1;
@@ -47,6 +49,13 @@ namespace MyResearchAssistant.Views.Controls
             this.InitializeComponent();
             ThumbnailListView.ItemsSource = Thumbnails;
             MiniChatListView.ItemsSource = MiniChatMessages;
+
+            _scrollDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _scrollDebounceTimer.Tick += (s, e) =>
+            {
+                _scrollDebounceTimer.Stop();
+                ProcessScrollViewport();
+            };
         }
 
         /// <summary>
@@ -88,12 +97,17 @@ namespace MyResearchAssistant.Views.Controls
                 CurrentPageBox.Text = "1";
                 DocInfoText.Text = $"{Path.GetFileName(filePath)} — {_totalPages} Pages";
 
-                // Initialize page placeholders for all pages
+                // Sample page 0 for default page dimensions
+                Windows.Foundation.Size defaultPageSize = new Windows.Foundation.Size(612, 792);
+                if (_totalPages > 0)
+                {
+                    using var firstPage = _pdfDocument.GetPage(0);
+                    defaultPageSize = firstPage.Size;
+                }
+
+                // Initialize page placeholders for all pages without blocking GetPage calls
                 for (uint i = 0; i < _totalPages; i++)
                 {
-                    using var page = _pdfDocument.GetPage(i);
-                    var pageSize = page.Size;
-
                     var pageBorder = new Border
                     {
                         Tag = i,
@@ -103,16 +117,8 @@ namespace MyResearchAssistant.Views.Controls
                         CornerRadius = new CornerRadius(2),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 0, 0, 12),
-                        Width = pageSize.Width * _currentZoom,
-                        Height = pageSize.Height * _currentZoom,
-                        Child = new ProgressRing
-                        {
-                            IsActive = true,
-                            Width = 24,
-                            Height = 24,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Center
-                        }
+                        Width = defaultPageSize.Width * _currentZoom,
+                        Height = defaultPageSize.Height * _currentZoom
                     };
 
                     _pageContainers.Add(pageBorder);
@@ -123,9 +129,6 @@ namespace MyResearchAssistant.Views.Controls
 
                 // Render initial visible pages
                 await RenderVisiblePagesAsync();
-
-                // Generate thumbnails in background
-                _ = GenerateThumbnailsAsync();
             }
             catch (Exception ex)
             {
@@ -141,22 +144,36 @@ namespace MyResearchAssistant.Views.Controls
             await _renderLock.WaitAsync();
             try
             {
-                // Render the first batch or around current page
-                uint start = _currentPageIndex > 2 ? _currentPageIndex - 2 : 0;
-                uint end = Math.Min(_currentPageIndex + 4, _totalPages);
+                // Active render window: current page - 1 to current page + 2
+                uint start = _currentPageIndex > 1 ? _currentPageIndex - 1 : 0;
+                uint end = Math.Min(_currentPageIndex + 3, _totalPages);
 
+                // 1. Virtualize & unload pages far outside viewport to free memory
+                for (int j = 0; j < _pageContainers.Count; j++)
+                {
+                    if (j < (int)start - 2 || j > (int)end + 2)
+                    {
+                        var container = _pageContainers[j];
+                        if (container.Child is Image)
+                        {
+                            container.Child = null; // Free GPU bitmap texture immediately
+                        }
+                    }
+                }
+
+                // 2. Render visible pages
                 for (uint i = start; i < end; i++)
                 {
                     if (i >= _pageContainers.Count) break;
                     var container = _pageContainers[(int)i];
 
-                    // Check if already rendered at current zoom
+                    // Check if already rendered
                     if (container.Child is Image) continue;
 
                     using var page = _pdfDocument.GetPage(i);
                     using var stream = new InMemoryRandomAccessStream();
 
-                    var renderScale = Math.Max(1.5, _currentZoom * 2.0); // High DPI crisp rendering
+                    var renderScale = Math.Min(1.5, Math.Max(1.0, _currentZoom * 1.25));
                     var options = new PdfPageRenderOptions
                     {
                         DestinationWidth = (uint)(page.Size.Width * renderScale),
@@ -202,27 +219,30 @@ namespace MyResearchAssistant.Views.Controls
 
         private async Task GenerateThumbnailsAsync()
         {
-            if (_pdfDocument == null) return;
+            if (_pdfDocument == null || _isGeneratingThumbnails) return;
+            _isGeneratingThumbnails = true;
 
-            for (uint i = 0; i < _totalPages; i++)
+            try
             {
-                try
+                for (uint i = 0; i < _totalPages; i++)
                 {
-                    using var page = _pdfDocument.GetPage(i);
-                    using var stream = new InMemoryRandomAccessStream();
+                    if (ThumbnailColumn.Width.Value == 0) break; // Stop if thumbnail drawer was closed
 
-                    var options = new PdfPageRenderOptions
+                    try
                     {
-                        DestinationWidth = 140
-                    };
-                    await page.RenderToStreamAsync(stream, options);
+                        using var page = _pdfDocument.GetPage(i);
+                        using var stream = new InMemoryRandomAccessStream();
 
-                    var bitmap = new BitmapImage();
-                    await bitmap.SetSourceAsync(stream);
+                        var options = new PdfPageRenderOptions
+                        {
+                            DestinationWidth = 120
+                        };
+                        await page.RenderToStreamAsync(stream, options);
 
-                    uint pageNum = i + 1;
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
+                        var bitmap = new BitmapImage();
+                        await bitmap.SetSourceAsync(stream);
+
+                        uint pageNum = i + 1;
                         Thumbnails.Add(new PdfThumbnailItem
                         {
                             PageIndex = pageNum - 1,
@@ -230,9 +250,15 @@ namespace MyResearchAssistant.Views.Controls
                             PageLabel = $"Page {pageNum}",
                             ThumbnailImage = bitmap
                         });
-                    });
+
+                        await Task.Delay(30); // Yield between pages to keep UI silky smooth
+                    }
+                    catch { }
                 }
-                catch { }
+            }
+            finally
+            {
+                _isGeneratingThumbnails = false;
             }
         }
 
@@ -277,6 +303,14 @@ namespace MyResearchAssistant.Views.Controls
 
         private void MainScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
         {
+            _scrollDebounceTimer.Stop();
+            _scrollDebounceTimer.Start();
+        }
+
+        private void ProcessScrollViewport()
+        {
+            if (_pageContainers.Count == 0) return;
+
             // Detect which page is currently in the middle of the viewport
             double currentY = MainScrollViewer.VerticalOffset;
             double accumulatedHeight = 0;
@@ -290,11 +324,12 @@ namespace MyResearchAssistant.Views.Controls
                     {
                         _currentPageIndex = (uint)i;
                         CurrentPageBox.Text = (_currentPageIndex + 1).ToString();
-                        _ = RenderVisiblePagesAsync();
                     }
                     break;
                 }
             }
+
+            _ = RenderVisiblePagesAsync();
         }
 
         #region Navigation & Zoom Handlers
@@ -408,7 +443,13 @@ namespace MyResearchAssistant.Views.Controls
 
         private void ToggleThumbnailsButton_Click(object sender, RoutedEventArgs e)
         {
-            ThumbnailColumn.Width = ThumbnailColumn.Width.Value == 0 ? new GridLength(140) : new GridLength(0);
+            var isOpening = ThumbnailColumn.Width.Value == 0;
+            ThumbnailColumn.Width = isOpening ? new GridLength(140) : new GridLength(0);
+
+            if (isOpening && Thumbnails.Count == 0 && _pdfDocument != null)
+            {
+                _ = GenerateThumbnailsAsync();
+            }
         }
 
         private void ThumbnailListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -524,6 +565,84 @@ namespace MyResearchAssistant.Views.Controls
 
         #region Actions (BibTeX, Mini-Chat, External)
 
+        private async void ReadAloudDoc_Click(object sender, RoutedEventArgs e)
+        {
+            var tts = (Application.Current as App)?.Host.Services.GetService(typeof(Services.ITextToSpeechService)) as Services.ITextToSpeechService;
+            if (tts == null) return;
+
+            if (tts.IsPlaying)
+            {
+                tts.Stop();
+                return;
+            }
+
+            var textToRead = !string.IsNullOrWhiteSpace(_paper?.Abstract) 
+                ? _paper.Abstract 
+                : await ExtractDocumentTextAsync();
+
+            if (!string.IsNullOrWhiteSpace(textToRead))
+            {
+                await tts.SpeakTextAsync(textToRead);
+            }
+        }
+
+        private async void EnrichDoc_Click(object sender, RoutedEventArgs e)
+        {
+            var enrichment = (Application.Current as App)?.Host.Services.GetService(typeof(Services.IScholarlyEnrichmentService)) as Services.IScholarlyEnrichmentService;
+            if (enrichment == null) return;
+
+            EnrichDocButton.IsEnabled = false;
+
+            try
+            {
+                var queryTitle = _paper?.Title ?? Path.GetFileNameWithoutExtension(_filePath) ?? "Document";
+                var meta = await enrichment.LookupByTitleAsync(queryTitle);
+                if (meta != null)
+                {
+                    if (_paper != null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(meta.Abstract)) _paper.Abstract = meta.Abstract;
+                        if (!string.IsNullOrWhiteSpace(meta.Doi)) _paper.Doi = meta.Doi;
+                        if (!string.IsNullOrWhiteSpace(meta.BibTex)) _paper.BibTex = meta.BibTex;
+                        if (meta.Year > 0) _paper.Year = meta.Year.ToString();
+                        BibTexButton.Visibility = Visibility.Visible;
+                    }
+                    var dialog = new ContentDialog
+                    {
+                        Title = "Paper Metadata Auto-Enriched",
+                        Content = $"Successfully resolved metadata from {meta.SourceApi}!\n\n" +
+                                  $"• Title: {meta.Title}\n" +
+                                  $"• Authors: {string.Join(", ", meta.Authors.Take(3))}\n" +
+                                  $"• Venue/Year: {meta.Venue} ({meta.Year})\n" +
+                                  (!string.IsNullOrWhiteSpace(meta.Doi) ? $"• DOI: {meta.Doi}\n" : "") +
+                                  $"• Citations: {meta.CitationCount}",
+                        CloseButtonText = "OK",
+                        XamlRoot = this.XamlRoot
+                    };
+                    await dialog.ShowAsync();
+                }
+                else
+                {
+                    var dialog = new ContentDialog
+                    {
+                        Title = "Scholarly Lookup",
+                        Content = "Could not find matching metadata for this document in CrossRef, Semantic Scholar, or arXiv.",
+                        CloseButtonText = "OK",
+                        XamlRoot = this.XamlRoot
+                    };
+                    await dialog.ShowAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowError("Enrichment Error", ex.Message);
+            }
+            finally
+            {
+                EnrichDocButton.IsEnabled = true;
+            }
+        }
+
         private string GetSourceIdentifier()
         {
             if (_paper != null && !string.IsNullOrWhiteSpace(_paper.ItemId))
@@ -557,7 +676,7 @@ namespace MyResearchAssistant.Views.Controls
                 MiniChatMessages.Add(new ChatMessageModel
                 {
                     Role = "Assistant",
-                    Content = $"👋 **Source Assistant Ready**\n\nI am grounded in **{docTitle}**. Use the quick action buttons above or type any question below to inspect this document's methodology, results, or equations.",
+                    Content = $"**Source Assistant Ready**\n\nI am grounded in **{docTitle}**. Use the quick action buttons above or type any question below to inspect this document's methodology, results, or equations.",
                     Timestamp = DateTime.Now
                 });
             }
@@ -569,6 +688,7 @@ namespace MyResearchAssistant.Views.Controls
             {
                 MiniChatColumn.Width = new GridLength(380);
                 MiniChatQueryBox.Focus(FocusState.Programmatic);
+                if (_paper != null) ChatRequested?.Invoke(this, _paper);
             }
             else
             {
@@ -596,47 +716,41 @@ namespace MyResearchAssistant.Views.Controls
             MiniChatMessages.Add(new ChatMessageModel
             {
                 Role = "Assistant",
-                Content = $"🧹 Chat history cleared for **{docTitle}**.",
+                Content = $"Chat history cleared for **{docTitle}**.",
                 Timestamp = DateTime.Now
             });
         }
 
         private async void QuickChip_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button btn && btn.Tag is string promptText)
+            if (sender is Button btn && btn.Tag is string prompt)
             {
-                if (AskPaperToggle.IsChecked != true)
-                {
-                    AskPaperToggle.IsChecked = true;
-                    MiniChatColumn.Width = new GridLength(380);
-                }
-                await SendMiniChatMessageAsync(promptText);
+                MiniChatQueryBox.Text = prompt;
+                await SendMiniChatMessageAsync();
             }
         }
 
         private async void MiniChatSendButton_Click(object sender, RoutedEventArgs e)
         {
-            var text = MiniChatQueryBox.Text.Trim();
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                MiniChatQueryBox.Text = string.Empty;
-                await SendMiniChatMessageAsync(text);
-            }
+            await SendMiniChatMessageAsync();
         }
 
-        private void MiniChatQueryBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        private async void MiniChatQueryBox_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             if (e.Key == Windows.System.VirtualKey.Enter && !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
             {
                 e.Handled = true;
-                MiniChatSendButton_Click(this, new RoutedEventArgs());
+                await SendMiniChatMessageAsync();
             }
         }
 
-        private async Task SendMiniChatMessageAsync(string query)
+        private async Task SendMiniChatMessageAsync()
         {
-            var sourceId = GetSourceIdentifier();
-            var docTitle = _paper?.Title ?? Path.GetFileName(_filePath) ?? "Document";
+            var query = MiniChatQueryBox.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(query)) return;
+
+            MiniChatQueryBox.Text = string.Empty;
+            MiniChatThinkingIndicator.Visibility = Visibility.Visible;
 
             var userMsg = new ChatMessageModel
             {
@@ -646,42 +760,33 @@ namespace MyResearchAssistant.Views.Controls
             };
             MiniChatMessages.Add(userMsg);
 
+            var sourceId = GetSourceIdentifier();
             var miniChatService = (Application.Current as App)?.Host.Services.GetService(typeof(Services.ISourceMiniChatService)) as Services.ISourceMiniChatService;
             if (miniChatService != null)
             {
                 await miniChatService.AddMessageAsync(sourceId, userMsg);
             }
 
-            MiniChatThinkingIndicator.Visibility = Visibility.Visible;
             MiniChatListView.ScrollIntoView(userMsg);
 
             try
             {
-                var docText = await ExtractDocumentTextAsync();
-                var aiManager = (Application.Current as App)?.Host.Services.GetService(typeof(Services.AiProviderManager)) as Services.AiProviderManager;
+                var docContent = await ExtractDocumentTextAsync();
+                var docTitle = _paper?.Title ?? Path.GetFileName(_filePath) ?? "Document";
 
-                string answer;
-                if (aiManager != null)
+                var systemPrompt = $"You are a specialized scientific AI assistant embedded directly inside the document viewer for '{docTitle}'.\n" +
+                                   $"Provide precise, evidence-grounded answers based strictly on the text provided below. If citing formulas or key numbers, be exact.\n\n" +
+                                   $"--- DOCUMENT EXCERPT ---\n{docContent}\n--- END DOCUMENT EXCERPT ---";
+
+                string answer = "";
+                var app = Application.Current as App;
+                if (app?.Host.Services.GetService(typeof(Services.AiProviderManager)) is Services.AiProviderManager aiManager)
                 {
-                    var systemPrompt = $@"You are a precise academic research assistant analyzing ONLY the following single source document.
-DOCUMENT TITLE: {docTitle}
-DOCUMENT AUTHOR(S): {_paper?.Author ?? "Unknown"}
-DOCUMENT YEAR: {_paper?.Year.ToString() ?? "N/A"}
-
-DOCUMENT EXCERPTS / FULL TEXT:
-{docText}
-
-INSTRUCTIONS:
-1. Answer the user's question directly and concisely based strictly on the document text above.
-2. If the document describes methods, mathematical formulations, or experimental results, explain them clearly.
-3. If the answer is not mentioned in this document, state that clearly.
-4. Output clean Markdown formatting with clear section headings or bullet points.";
-
                     answer = await aiManager.GenerateTextAsync(query, systemPrompt);
                 }
                 else
                 {
-                    answer = "⚠️ AI Provider Service is currently unavailable.";
+                    answer = "AI Provider Service is currently unavailable.";
                 }
 
                 answer = Services.AiProviderManager.CleanAiResponse(answer);
@@ -706,7 +811,7 @@ INSTRUCTIONS:
                 var errorMsg = new ChatMessageModel
                 {
                     Role = "Assistant",
-                    Content = $"❌ **Error processing query**: {ex.Message}",
+                    Content = $"**Error processing query**: {ex.Message}",
                     Timestamp = DateTime.Now
                 };
                 MiniChatMessages.Add(errorMsg);
@@ -764,9 +869,9 @@ INSTRUCTIONS:
                 var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 dp.SetText(_paper.BibTex);
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-                BibTexButton.Content = "✅ Copied!";
+                BibTexButton.Content = "Copied!";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                timer.Tick += (s, ev) => { BibTexButton.Content = "📋 BibTeX"; timer.Stop(); };
+                timer.Tick += (s, ev) => { BibTexButton.Content = "BibTeX"; timer.Stop(); };
                 timer.Start();
             }
         }

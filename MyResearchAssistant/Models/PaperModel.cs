@@ -131,10 +131,14 @@ namespace MyResearchAssistant.Models
             }
         }
 
+        private string _bibtexOverride = string.Empty;
+
         public string BibTex
         {
             get
             {
+                if (!string.IsNullOrWhiteSpace(_bibtexOverride)) return _bibtexOverride;
+
                 var authClean = !string.IsNullOrWhiteSpace(Author) ? Author.Split(',')[0].Split(' ')[0] : "Author";
                 var citeKey = authClean + (Year != "Unknown" ? Year : "2024");
                 citeKey = new string(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(citeKey, char.IsLetterOrDigit)));
@@ -148,6 +152,14 @@ namespace MyResearchAssistant.Models
                        (!string.IsNullOrWhiteSpace(Doi) ? $"  doi={{{Doi}}},\n" : "") +
                        $"  category={{{Category}}}\n" +
                        $"}}";
+            }
+            set
+            {
+                if (_bibtexOverride != value)
+                {
+                    _bibtexOverride = value;
+                    OnPropertyChanged();
+                }
             }
         }
 

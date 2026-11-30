@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.App.Views;
 using MRA.Core.Background;
@@ -81,9 +82,9 @@ public sealed class PluginsPage : ContentPage
         foreach (var entry in _pluginHost.GetAllPlugins())
         {
             var m = entry.Plugin.Manifest;
-            var card = new Frame { CornerRadius = 12, Padding = new Thickness(14), HasShadow = false };
-            card.SetDynamicResource(Frame.BackgroundColorProperty, "SurfaceColor");
-            card.SetDynamicResource(Frame.BorderColorProperty, "BorderColor");
+            var card = new Border { StrokeShape = new RoundRectangle { CornerRadius = 12 }, StrokeThickness = 1, Padding = new Thickness(14) };
+            card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+            card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
             var header = new Grid
             {
@@ -177,7 +178,7 @@ public sealed class PluginsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
     }
 }

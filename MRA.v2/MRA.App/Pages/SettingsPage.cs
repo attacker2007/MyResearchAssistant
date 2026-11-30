@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.Core.AI;
 using MRA.Core.Models;
@@ -151,9 +152,9 @@ public sealed class SettingsPage : ContentPage
         _savedProfilesList.Children.Clear();
         foreach (var p in profiles)
         {
-            var card = new Frame { CornerRadius = 10, Padding = new Thickness(10), HasShadow = false };
-            card.SetDynamicResource(Frame.BackgroundColorProperty, "SurfaceColor");
-            card.SetDynamicResource(Frame.BorderColorProperty, "BorderColor");
+            var card = new Border { StrokeShape = new RoundRectangle { CornerRadius = 10 }, StrokeThickness = 1, Padding = new Thickness(10) };
+            card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+            card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
             var lbl = new Label { Text = $"{(p.IsDefault ? "★ " : "")}{p.Name} · {p.Model} ({p.BaseUrl})", FontSize = 12 };
             var setDefBtn = new Button { Text = _loc["Settings_SetDefault"], FontSize = 11, Padding = new Thickness(8, 4) };

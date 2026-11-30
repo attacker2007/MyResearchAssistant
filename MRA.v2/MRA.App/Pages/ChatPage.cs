@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.App.Views;
 using MRA.Core.AI;
@@ -80,15 +81,15 @@ public sealed class ChatPage : ContentPage
             EmptyView = _emptyStateLabel,
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new Frame
+                var card = new Border
                 {
-                    CornerRadius = 12,
+                    StrokeShape = new RoundRectangle { CornerRadius = 12 },
+                    StrokeThickness = 1,
                     Padding = new Thickness(12, 10),
-                    Margin = new Thickness(0, 4),
-                    HasShadow = false
+                    Margin = new Thickness(0, 4)
                 };
-                card.SetDynamicResource(Frame.BackgroundColorProperty, "SurfaceColor");
-                card.SetDynamicResource(Frame.BorderColorProperty, "BorderColor");
+                card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+                card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
                 var roleLabel = new Label { FontSize = 11, FontAttributes = FontAttributes.Bold };
                 roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
@@ -251,7 +252,7 @@ public sealed class ChatPage : ContentPage
         var profile = _state.ActiveProfile ?? _profiles.FirstOrDefault();
         if (profile is null)
         {
-            await DisplayAlert(_loc["Common_Error"], "Configure a local or online AI model in Settings first.", _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], "Configure a local or online AI model in Settings first.", _loc["Common_Close"]);
             return;
         }
 
@@ -316,13 +317,13 @@ public sealed class ChatPage : ContentPage
         var profile = _state.ActiveProfile ?? _profiles.FirstOrDefault();
         if (profile is null)
         {
-            await DisplayAlert(_loc["Common_Error"], "Configure an AI provider in Settings first.", _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], "Configure an AI provider in Settings first.", _loc["Common_Close"]);
             return;
         }
 
         if (_state.ActiveSession.AttachedDocumentIds.Count == 0)
         {
-            await DisplayAlert(_loc["Chat_BasicAnalysis"], _loc["Chat_NoDocs"], _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Chat_BasicAnalysis"], _loc["Chat_NoDocs"], _loc["Common_Close"]);
             return;
         }
 
@@ -350,7 +351,7 @@ public sealed class ChatPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
         finally
         {

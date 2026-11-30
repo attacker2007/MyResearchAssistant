@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.App.Views;
 using MRA.Core.Background;
@@ -79,9 +80,9 @@ public sealed class DocumentsPage : ContentPage
             HeightRequest = 420,
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new Frame { CornerRadius = 10, Padding = new Thickness(10), Margin = new Thickness(0, 4), HasShadow = false };
-                card.SetDynamicResource(Frame.BackgroundColorProperty, "SurfaceColor");
-                card.SetDynamicResource(Frame.BorderColorProperty, "BorderColor");
+                var card = new Border { StrokeShape = new RoundRectangle { CornerRadius = 10 }, StrokeThickness = 1, Padding = new Thickness(10), Margin = new Thickness(0, 4) };
+                card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+                card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
                 var check = new CheckBox();
                 check.CheckedChanged += (s, e) =>
@@ -133,9 +134,9 @@ public sealed class DocumentsPage : ContentPage
             HeightRequest = 440,
             ItemTemplate = new DataTemplate(() =>
             {
-                var card = new Frame { CornerRadius = 10, Padding = new Thickness(12), Margin = new Thickness(0, 4), HasShadow = false };
-                card.SetDynamicResource(Frame.BackgroundColorProperty, "SurfaceColor");
-                card.SetDynamicResource(Frame.BorderColorProperty, "BorderColor");
+                var card = new Border { StrokeShape = new RoundRectangle { CornerRadius = 10 }, StrokeThickness = 1, Padding = new Thickness(12), Margin = new Thickness(0, 4) };
+                card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+                card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
                 var title = new Label { FontAttributes = FontAttributes.Bold, FontSize = 14 };
                 title.SetBinding(Label.TextProperty, nameof(OnlinePaperResult.Title));
@@ -268,7 +269,7 @@ public sealed class DocumentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
     }
 
@@ -308,7 +309,7 @@ public sealed class DocumentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
     }
 
@@ -333,7 +334,7 @@ public sealed class DocumentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
     }
 
@@ -353,7 +354,7 @@ public sealed class DocumentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
         }
     }
 }

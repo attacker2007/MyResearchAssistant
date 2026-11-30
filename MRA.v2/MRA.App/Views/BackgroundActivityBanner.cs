@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.Core.Background;
 using MRA.Core.Models;
@@ -8,7 +9,7 @@ namespace MRA.App.Views;
 /// Compact live banner showing all active concurrent background activities with progress and cancel buttons.
 /// Collapses automatically when idle so the workspace remains minimal.
 /// </summary>
-public sealed class BackgroundActivityBanner : Frame
+public sealed class BackgroundActivityBanner : Border
 {
     private readonly IBackgroundActivityManager _bg;
     private readonly LocalizationService _loc;
@@ -21,12 +22,12 @@ public sealed class BackgroundActivityBanner : Frame
         _bg = bg;
         _loc = loc;
 
-        CornerRadius = 10;
+        StrokeShape = new RoundRectangle { CornerRadius = 10 };
+        StrokeThickness = 1;
         Padding = new Thickness(12, 8);
-        HasShadow = false;
         IsVisible = false;
         this.SetDynamicResource(BackgroundColorProperty, "SurfaceElevatedColor");
-        this.SetDynamicResource(BorderColorProperty, "BorderColor");
+        this.SetDynamicResource(StrokeProperty, "BorderColor");
 
         _clearBtn.Clicked += (_, _) => _bg.ClearFinished();
 

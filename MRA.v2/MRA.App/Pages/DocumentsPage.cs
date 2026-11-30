@@ -260,7 +260,7 @@ public sealed class DocumentsPage : ContentPage
         try
         {
             var summary = await _bg.EnqueueAsync(
-                $"Scan folder: {Path.GetFileName(path)}",
+                $"Scan folder: {System.IO.Path.GetFileName(path)}",
                 "Indexing",
                 (progress, ct) => _folderService.ScanAndIndexFolderAsync(path, true, progress, ct));
 
@@ -342,7 +342,7 @@ public sealed class DocumentsPage : ContentPage
     {
         try
         {
-            var downloadDir = Path.Combine(FileSystem.AppDataDirectory, "downloads");
+            var downloadDir = System.IO.Path.Combine(FileSystem.AppDataDirectory, "downloads");
             var doc = await _bg.EnqueueAsync(
                 $"Save: {paper.Title}",
                 "Download",

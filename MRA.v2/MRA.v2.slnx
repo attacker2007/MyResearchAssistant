@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="MRA.App/MRA.App.csproj" />
+  <Project Path="MRA.Core.Tests/MRA.Core.Tests.csproj" />
+  <Project Path="MRA.Core/MRA.Core.csproj" />
+  <Project Path="MRA.PluginAbstractions/MRA.PluginAbstractions.csproj" />
+  <Project Path="MRA.Plugins/MRA.Plugins.csproj" />
+</Solution>

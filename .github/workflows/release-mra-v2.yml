@@ -1,0 +1,139 @@
+name: Release MRA v2 (Windows & Android)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.0.0)'
+        required: true
+        default: 'v2.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run MRA.v2 Core & Plugin Unit Tests
+        run: dotnet test MRA.v2/MRA.Core.Tests/MRA.Core.Tests.csproj -c Release --verbosity normal
+
+      - name: Install .NET MAUI Windows & Android Workloads
+        run: dotnet workload install maui-windows maui-android
+
+      - name: Setup Java (for Android APK signing)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK Platform 36 / Build-Tools
+        shell: pwsh
+        run: |
+          $sdkManager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
+          if (-not (Test-Path $sdkManager)) {
+            $sdkManager = "$env:ANDROID_SDK_ROOT\cmdline-tools\latest\bin\sdkmanager.bat"
+          }
+          if (Test-Path $sdkManager) {
+            "y" | & $sdkManager "platforms;android-36" "build-tools;36.0.0"
+          }
+
+      - name: Publish Windows (win-x64)
+        run: |
+          dotnet publish MRA.v2/MRA.App/MRA.App.csproj `
+            -f net10.0-windows10.0.19041.0 `
+            -c Release `
+            -r win-x64 `
+            -p:SelfContained=true `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:WindowsPackageType=None `
+            -o publish/windows-x64
+
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Compress-Archive -Path "publish/windows-x64/*" -DestinationPath "release-assets/MyResearchAssistant-v2-Windows-x64.zip" -Force
+
+      - name: Generate Release Signing Keystore & Publish Android APK
+        shell: pwsh
+        run: |
+          $ksPath = Join-Path $PWD "mra-release.keystore"
+          keytool -genkeypair -v -keystore $ksPath -alias mra `
+            -keyalg RSA -keysize 2048 -validity 10000 `
+            -storepass "mra2026pass" -keypass "mra2026pass" `
+            -dname "CN=MyResearchAssistant, OU=Research, O=MRA, L=Local, S=NA, C=US"
+
+          dotnet publish MRA.v2/MRA.App/MRA.App.csproj `
+            -f net10.0-android `
+            -c Release `
+            -p:AndroidPackageFormat=apk `
+            -p:AndroidKeyStore=true `
+            -p:AndroidSigningKeyStore="$ksPath" `
+            -p:AndroidSigningKeyAlias=mra `
+            -p:AndroidSigningKeyPass=mra2026pass `
+            -p:AndroidSigningStorePass=mra2026pass `
+            -o publish/android
+
+          $apk = Get-ChildItem -Path publish/android -Filter "*-Signed.apk" | Select-Object -First 1
+          if (-not $apk) {
+            $apk = Get-ChildItem -Path publish/android -Filter "*.apk" | Select-Object -First 1
+          }
+          if (-not $apk) {
+            throw "No APK found in publish/android!"
+          }
+          Copy-Item $apk.FullName "release-assets/MyResearchAssistant-v2-Android.apk" -Force
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $notes = @"
+          # MyResearchAssistant $tag (Windows & Android)
+
+          Redesigned, lightweight native **Windows** and **Android** release built with **.NET 10 + .NET MAUI**.
+
+          ## Core Features
+          - **Local & Online AI**: Ollama, LM Studio (local/LAN), Google Gemini, OpenAI, OpenRouter, DeepSeek, Anthropic, and custom OpenAI-compatible APIs.
+          - **Offline Folder Ingestion**: Scan any folder (PDF, DOCX, TXT, MD, HTML, CSV, JSON) into embedded SQLite + FTS5 and attach any number of documents to a chat.
+          - **Online Research Discovery**: Search OpenAlex, arXiv, and CrossRef; explore **References**, **Cited By**, and **Related Papers**; download open-access PDFs and export BibTeX/APA.
+          - **Basic Analysis**: Executive Summary, Key Findings, Methodology, Glossary, and Citation Extraction.
+          - **Concurrent Background Activities**: Run multiple indexing, search, download, and AI tasks simultaneously with live progress and cancellation.
+          - **i18n & Themes**: Light/Dark theme tokens and multi-language + RTL support.
+
+          ## Optional Plugins (Toggleable)
+          - **Extra Themes Pack** (Sepia Academic, Midnight OLED, Forest Focus, Solarized Paper, High Contrast)
+          - **Multi-AI Arena & Ensemble** (parallel multi-model querying + consensus synthesis)
+          - **Deeper Research Analysis** (Literature Matrix, Contradictions & Gaps, Claim Audit, Peer Review)
+          - **Mind Maps & Diagrams** (Mermaid mind maps, flowcharts, concept graphs, timelines)
+          - **Citation Snowballing**, **Hypothesis & Evidence Board**, **Active Recall Flashcards**, and **Voice Briefs**
+
+          ## Downloads
+          - **Windows (x64)**: Extract `MyResearchAssistant-v2-Windows-x64.zip` and run `MRA.App.exe`.
+          - **Android**: Install `MyResearchAssistant-v2-Android.apk` (Android 7.0 / API 24+).
+          "@
+
+          $notesFile = Join-Path $PWD "release_notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding UTF8
+
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag release-assets/MyResearchAssistant-v2-Windows-x64.zip release-assets/MyResearchAssistant-v2-Android.apk --clobber
+          } else {
+            gh release create $tag release-assets/MyResearchAssistant-v2-Windows-x64.zip release-assets/MyResearchAssistant-v2-Android.apk `
+              --title "MyResearchAssistant $tag (Windows & Android)" `
+              --notes-file $notesFile
+          }

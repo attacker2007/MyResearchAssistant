@@ -1,0 +1,244 @@
+using System.Text.Json;
+using MRA.Core.AI;
+using MRA.Core.Analysis;
+using MRA.Core.Background;
+using MRA.Core.Documents;
+using MRA.Core.Models;
+using MRA.Core.Online;
+using MRA.Core.Plugins;
+using MRA.Core.Storage;
+using MRA.PluginAbstractions;
+using MRA.Plugins;
+using Xunit;
+
+namespace MRA.Core.Tests;
+
+public sealed class MraV2CoreAndPluginTests : IDisposable
+{
+    private readonly string _tempDir;
+    private readonly MraDatabase _db;
+
+    public MraV2CoreAndPluginTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"mra_v2_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+        _db = new MraDatabase(Path.Combine(_tempDir, "test.db"));
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try { Directory.Delete(_tempDir, true); } catch { }
+    }
+
+    [Fact]
+    public async Task OfflineFolderService_IndexesMultipleDocuments_AndAttachesUnlimitedToChat()
+    {
+        var docsFolder = Path.Combine(_tempDir, "papers");
+        Directory.CreateDirectory(docsFolder);
+        await File.WriteAllTextAsync(Path.Combine(docsFolder, "paper1.txt"), "Quantum computing enables exponential speedups for factoring.");
+        await File.WriteAllTextAsync(Path.Combine(docsFolder, "paper2.md"), "# Graph Neural Networks\nMessage passing over molecular graphs improves accuracy.");
+        await File.WriteAllTextAsync(Path.Combine(docsFolder, "paper3.html"), "<html><body><h1>CRISPR</h1><p>Gene editing with Cas9.</p></body></html>");
+
+        var folderService = new OfflineFolderService(_db);
+        var summary = await folderService.ScanAndIndexFolderAsync(docsFolder);
+
+        Assert.Equal(3, summary.TotalFilesFound);
+        Assert.Equal(3, summary.IndexedCount);
+        Assert.Equal(0, summary.FailedCount);
+
+        // Re-scan should skip unchanged files
+        var rescan = await folderService.ScanAndIndexFolderAsync(docsFolder);
+        Assert.Equal(0, rescan.IndexedCount);
+        Assert.Equal(3, rescan.SkippedUnchanged);
+
+        // Attach all 3 documents to a chat session and build context
+        var session = new ChatSession { Title = "Multi-doc Chat" };
+        await _db.UpsertChatSessionAsync(session);
+        await _db.AttachDocumentsToChatAsync(session.Id, summary.Documents.Select(d => d.Id));
+
+        var attached = await _db.GetChatAttachmentsAsync(session.Id);
+        Assert.Equal(3, attached.Count);
+
+        var builder = new DocumentContextBuilder(_db);
+        var context = await builder.BuildContextAsync(attached, "quantum molecular graphs");
+        Assert.Contains("Quantum computing", context);
+        Assert.Contains("Graph Neural Networks", context);
+        Assert.Contains("CRISPR", context);
+    }
+
+    [Fact]
+    public async Task BackgroundActivityManager_RunsMultipleActivitiesConcurrently_AndSupportsCancellation()
+    {
+        using var bg = new BackgroundActivityManager(maxConcurrency: 3);
+
+        var t1 = bg.EnqueueAsync("Task 1", "Index", async (p, ct) =>
+        {
+            p.Report((0.5, "Halfway"));
+            await Task.Delay(50, ct);
+            return 10;
+        });
+
+        var t2 = bg.EnqueueAsync("Task 2", "Online", async (p, ct) =>
+        {
+            await Task.Delay(50, ct);
+            return 20;
+        });
+
+        var t3 = bg.EnqueueAsync("Task 3 (Cancelable)", "AI", async (p, ct) =>
+        {
+            await Task.Delay(5000, ct);
+            return 30;
+        });
+
+        // Cancel task 3 while 1 & 2 complete
+        var cancelableId = bg.GetActivities().First(a => a.Title.Contains("Cancelable")).Id;
+        Assert.True(bg.Cancel(cancelableId));
+
+        var r1 = await t1;
+        var r2 = await t2;
+        Assert.Equal(10, r1);
+        Assert.Equal(20, r2);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => t3);
+
+        var statuses = bg.GetActivities().ToDictionary(a => a.Title, a => a.Status);
+        Assert.Equal(BackgroundActivityStatus.Completed, statuses["Task 1"]);
+        Assert.Equal(BackgroundActivityStatus.Completed, statuses["Task 2"]);
+        Assert.Equal(BackgroundActivityStatus.Cancelled, statuses["Task 3 (Cancelable)"]);
+    }
+
+    [Fact]
+    public async Task PluginHost_TogglesOptionalPlugins_PersistsState_AndRunsMultiAiAndDiagrams()
+    {
+        var fakeAi = new FakeAiClient();
+        var host = new PluginHost(_db, fakeAi);
+        var online = new OnlineResearchService(new HttpClient(), _db);
+        MraBuiltInPlugins.RegisterAll(host, online);
+
+        // Configure two AI profiles (1 local + 1 online)
+        var p1 = AiProviderProfile.CreatePreset(AiProviderKind.Ollama);
+        p1.IsDefault = true;
+        var p2 = AiProviderProfile.CreatePreset(AiProviderKind.Gemini);
+        await _db.UpsertProviderProfileAsync(p1);
+        await _db.UpsertProviderProfileAsync(p2);
+
+        // Disabled by default
+        Assert.Empty(host.GetEnabledCapabilities<IThemePlugin>());
+        Assert.Empty(host.GetEnabledCapabilities<IMultiAiPlugin>());
+
+        // Enable Themes, Multi-AI, Deep Analysis, Mind Maps
+        await host.SetEnabledAsync("mra.plugin.themes", true);
+        await host.SetEnabledAsync("mra.plugin.multiai", true);
+        await host.SetEnabledAsync("mra.plugin.deepanalysis", true);
+        await host.SetEnabledAsync("mra.plugin.mindmaps", true);
+
+        Assert.Single(host.GetEnabledCapabilities<IThemePlugin>());
+        Assert.True(host.GetEnabledCapabilities<IThemePlugin>()[0].GetThemes().Count >= 5);
+
+        // Run Multi-AI in parallel + consensus synthesis
+        var multiAi = host.GetEnabledCapabilities<IMultiAiPlugin>()[0];
+        var multiRes = await multiAi.QueryMultipleAsync(
+            "Compare transformers and SSMs",
+            "Be concise",
+            [(p1.Id, p1.Name), (p2.Id, p2.Name)],
+            synthesizeConsensus: true);
+
+        Assert.Equal(2, multiRes.Responses.Count);
+        Assert.All(multiRes.Responses, r => Assert.True(r.Success));
+        Assert.False(string.IsNullOrWhiteSpace(multiRes.SynthesizedAnswer));
+
+        // Run Mind Map generation
+        var viz = host.GetEnabledCapabilities<IVisualizationPlugin>()[0];
+        var diagram = await viz.GenerateDiagramAsync("mindmap",
+            [new PluginDocumentInput("1", "Test Paper", "Doe", 2026, "Transformers use attention.")]);
+        Assert.True(diagram.Success);
+        Assert.Contains("mindmap", diagram.DiagramCode);
+
+        // Verify persistence across a new PluginHost instance
+        var host2 = new PluginHost(_db, fakeAi);
+        MraBuiltInPlugins.RegisterAll(host2, online);
+        await host2.RestoreSavedStateAsync();
+        Assert.True(host2.IsEnabled("mra.plugin.themes"));
+        Assert.True(host2.IsEnabled("mra.plugin.multiai"));
+    }
+
+    [Fact]
+    public void OnlineResearchService_ParsesOpenAlexWorkWithReferencesAndRelated()
+    {
+        const string json = """
+        {
+          "id": "https://openalex.org/W123456",
+          "display_name": "Attention Is All You Need",
+          "publication_year": 2017,
+          "cited_by_count": 120000,
+          "doi": "https://doi.org/10.48550/arXiv.1706.03762",
+          "authorships": [
+            { "author": { "display_name": "Ashish Vaswani" } },
+            { "author": { "display_name": "Noam Shazeer" } }
+          ],
+          "abstract_inverted_index": {
+            "Attention": [0],
+            "mechanisms": [1],
+            "replace": [2],
+            "recurrence.": [3]
+          },
+          "referenced_works": ["https://openalex.org/W1", "https://openalex.org/W2"],
+          "related_works": ["https://openalex.org/W9"]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(json);
+        var paper = OnlineResearchService.ParseOpenAlexWork(doc.RootElement);
+
+        Assert.NotNull(paper);
+        Assert.Equal("Attention Is All You Need", paper!.Title);
+        Assert.Equal(2017, paper.Year);
+        Assert.Equal("Attention mechanisms replace recurrence.", paper.Abstract);
+        Assert.Equal(2, paper.ReferencedWorkIds.Count);
+        Assert.Single(paper.RelatedWorkIds);
+        Assert.Contains("@article{Vaswani2017", paper.ToBibTeX());
+    }
+
+    [Fact]
+    public async Task BasicAnalysisService_ProducesGroundedSummary()
+    {
+        var doc = new ResearchDocument
+        {
+            Title = "Solar Efficiency 2026",
+            Authors = "A. Researcher",
+            Year = 2026,
+            FullText = "Perovskite tandem cells achieved 34.2% efficiency under AM1.5 illumination."
+        };
+        await _db.UpsertDocumentAsync(doc);
+
+        var service = new BasicAnalysisService(new FakeAiClient(), new DocumentContextBuilder(_db));
+        var output = await service.AnalyzeAsync(
+            AiProviderProfile.CreatePreset(AiProviderKind.Ollama),
+            BasicAnalysisKind.ExecutiveSummary,
+            [doc.Id]);
+
+        Assert.Contains("FakeAI", output);
+    }
+
+    private sealed class FakeAiClient : IAiClient
+    {
+        public Task<string> CompleteAsync(AiProviderProfile profile, IReadOnlyList<(string Role, string Content)> messages, string? systemPrompt = null, CancellationToken ct = default)
+        {
+            var prompt = messages.LastOrDefault().Content ?? "";
+            if (prompt.Contains("mindmap", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult("```mermaid\nmindmap\n  root((Research))\n    Transformers\n```");
+            return Task.FromResult($"[FakeAI:{profile.Model}] Answered prompt ({prompt.Length} chars).");
+        }
+
+        public async IAsyncEnumerable<string> StreamCompleteAsync(AiProviderProfile profile, IReadOnlyList<(string Role, string Content)> messages, string? systemPrompt = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return await CompleteAsync(profile, messages, systemPrompt, ct);
+        }
+
+        public Task<(bool Ok, string Message)> TestConnectionAsync(AiProviderProfile profile, CancellationToken ct = default) =>
+            Task.FromResult((true, "OK"));
+
+        public Task<List<string>> ListModelsAsync(AiProviderProfile profile, CancellationToken ct = default) =>
+            Task.FromResult(new List<string> { profile.Model });
+    }
+}

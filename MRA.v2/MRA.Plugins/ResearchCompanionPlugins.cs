@@ -47,7 +47,7 @@ public sealed class CitationSnowballingPlugin : IResearchToolPlugin
         if (string.IsNullOrWhiteSpace(seedQuery))
             return new PluginExecutionResult(false, "Citation Snowballing", "", "Provide a paper title, DOI, or attach a document.");
 
-        var matches = await _online.SearchAsync(seedQuery, new OnlineSearchOptions { Source = "OpenAlex", Limit = 1 }, ct);
+        var matches = await _online.SearchAsync(seedQuery, new OnlineSearchOptions { Source = "OpenAlex", PageSize = 1 }, ct);
         var seed = matches.FirstOrDefault();
         if (seed is null)
             return new PluginExecutionResult(false, "Citation Snowballing", "", $"No OpenAlex match found for '{seedQuery}'.");

@@ -2,9 +2,7 @@ using Microsoft.Extensions.Logging;
 using MRA.App.Pages;
 using MRA.App.Services;
 using MRA.Core;
-using MRA.Core.Online;
 using MRA.Core.Plugins;
-using MRA.Plugins;
 
 namespace MRA.App;
 
@@ -13,8 +11,7 @@ public static class MauiProgram
     public static MauiApp CreateMauiApp()
     {
         var builder = MauiApp.CreateBuilder();
-        builder
-            .UseMauiApp<App>();
+        builder.UseMauiApp<App>();
 
 #if DEBUG
         builder.Logging.AddDebug();
@@ -35,11 +32,8 @@ public static class MauiProgram
 
         var app = builder.Build();
 
-        // Register optional built-in plugins + scan user plugins folder for external .dll plugins
+        // Zero plugins bundled by default: only discover user-installed plugins from AppData/plugins
         var pluginHost = app.Services.GetRequiredService<PluginHost>();
-        var online = app.Services.GetRequiredService<OnlineResearchService>();
-        MraBuiltInPlugins.RegisterAll(pluginHost, online);
-
         var externalPluginsDir = Path.Combine(FileSystem.AppDataDirectory, "plugins");
         pluginHost.DiscoverExternalPlugins(externalPluginsDir);
 

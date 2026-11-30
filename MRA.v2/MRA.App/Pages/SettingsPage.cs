@@ -1,6 +1,7 @@
 using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.Core.AI;
+using MRA.Core.Errors;
 using MRA.Core.Models;
 using MRA.Core.Plugins;
 using MRA.Core.Storage;
@@ -201,8 +202,22 @@ public sealed class SettingsPage : ContentPage
 
     private async Task TestProviderAsync()
     {
+        var draft = BuildDraftProfile();
+        var validation = FriendlyErrorHelper.ValidateProfileBeforeRequest(draft);
+        if (validation is not null)
+        {
+            _testStatusLabel.Text = $"⚠️ {validation}";
+            return;
+        }
         _testStatusLabel.Text = _loc["Common_Loading"];
-        var (ok, msg) = await _ai.TestConnectionAsync(BuildDraftProfile());
-        _testStatusLabel.Text = ok ? $"✓ {msg}" : $"✕ {msg}";
+        try
+        {
+            var (ok, msg) = await _ai.TestConnectionAsync(draft);
+            _testStatusLabel.Text = ok ? $"✓ {msg}" : $"⚠️ {FriendlyErrorHelper.FormatAiError(new Exception(msg), draft)}";
+        }
+        catch (Exception ex)
+        {
+            _testStatusLabel.Text = $"⚠️ {FriendlyErrorHelper.FormatAiError(ex, draft)}";
+        }
     }
 }

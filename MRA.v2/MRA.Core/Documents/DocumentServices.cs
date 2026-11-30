@@ -121,34 +121,45 @@ public sealed class OfflineFolderService
 
     public OfflineFolderService(MraDatabase db) => _db = db;
 
-    public async Task<FolderScanSummary> ScanAndIndexFolderAsync(
-        string folderPath,
-        bool recursive = true,
-        IProgress<(double Progress, string Message)>? progress = null,
-        CancellationToken ct = default)
+    /// <summary>
+    /// Lists supported files inside a folder so the user can pick which ones to import and skip unwanted files.
+    /// </summary>
+    public List<string> ListSupportedFiles(string folderPath, bool recursive = true)
     {
         if (!Directory.Exists(folderPath))
             throw new DirectoryNotFoundException($"Folder not found: {folderPath}");
 
         var option = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-        var files = Directory.EnumerateFiles(folderPath, "*.*", option)
+        return Directory.EnumerateFiles(folderPath, "*.*", option)
             .Where(DocumentTextExtractor.IsSupported)
+            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
 
+    /// <summary>
+    /// Indexes only the explicitly selected files (from a folder preview or multi-file picker).
+    /// </summary>
+    public async Task<FolderScanSummary> IndexSelectedFilesAsync(
+        IReadOnlyList<string> filePaths,
+        string? folderRoot = null,
+        IProgress<(double Progress, string Message)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var supported = filePaths.Where(f => File.Exists(f) && DocumentTextExtractor.IsSupported(f)).Distinct().ToList();
         int indexed = 0, skipped = 0, failed = 0;
         var resultDocs = new List<ResearchDocument>();
 
-        for (int i = 0; i < files.Count; i++)
+        for (int i = 0; i < supported.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var file = files[i];
+            var file = supported[i];
             var fileName = Path.GetFileName(file);
-            progress?.Report(((double)i / Math.Max(1, files.Count), $"Indexing {fileName} ({i + 1}/{files.Count})"));
+            progress?.Report(((double)i / Math.Max(1, supported.Count), $"Importing {fileName} ({i + 1}/{supported.Count})"));
 
             try
             {
                 var existing = await _db.GetDocumentByFilePathAsync(file, ct);
-                var extracted = await DocumentTextExtractor.ExtractFileAsync(file, folderPath, ct);
+                var extracted = await DocumentTextExtractor.ExtractFileAsync(file, folderRoot ?? Path.GetDirectoryName(file), ct);
 
                 if (existing is not null && existing.ContentHash == extracted.ContentHash)
                 {
@@ -170,9 +181,21 @@ public sealed class OfflineFolderService
             }
         }
 
-        await _db.SaveWatchedFolderAsync(folderPath, ct);
-        progress?.Report((1.0, $"Indexed {indexed} files ({skipped} unchanged)."));
-        return new FolderScanSummary(files.Count, indexed, skipped, failed, resultDocs);
+        if (!string.IsNullOrWhiteSpace(folderRoot))
+            await _db.SaveWatchedFolderAsync(folderRoot, ct);
+
+        progress?.Report((1.0, $"Imported {indexed} file(s) ({skipped} unchanged)."));
+        return new FolderScanSummary(supported.Count, indexed, skipped, failed, resultDocs);
+    }
+
+    public Task<FolderScanSummary> ScanAndIndexFolderAsync(
+        string folderPath,
+        bool recursive = true,
+        IProgress<(double Progress, string Message)>? progress = null,
+        CancellationToken ct = default)
+    {
+        var files = ListSupportedFiles(folderPath, recursive);
+        return IndexSelectedFilesAsync(files, folderPath, progress, ct);
     }
 }
 

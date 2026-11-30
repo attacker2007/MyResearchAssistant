@@ -1,4 +1,4 @@
-name: Release MRA v2 (Windows & Android)
+name: Release MRA v2 (Windows EXE, Android APK & On-Demand Plugins)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v2.0.0)'
+        description: 'Release tag (e.g. v2.1.0)'
         required: true
-        default: 'v2.0.0'
+        default: 'v2.1.0'
 
 permissions:
   contents: write
@@ -29,11 +29,28 @@ jobs:
       - name: Run MRA.v2 Core & Plugin Unit Tests
         run: dotnet test MRA.v2/MRA.Core.Tests/MRA.Core.Tests.csproj -c Release --verbosity normal
 
+      - name: Build Standalone Downloadable Plugin DLLs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $plugins = @(
+            "MRA.Plugin.Themes",
+            "MRA.Plugin.MultiAi",
+            "MRA.Plugin.DeepAnalysis",
+            "MRA.Plugin.MindMaps",
+            "MRA.Plugin.ReferenceManagers",
+            "MRA.Plugin.ResearchTools"
+          )
+          foreach ($p in $plugins) {
+            dotnet build "MRA.v2/Plugins/$p/$p.csproj" -c Release
+            Copy-Item "MRA.v2/Plugins/$p/bin/Release/net10.0/$p.dll" "release-assets/$p.dll" -Force
+          }
+
       - name: Install .NET MAUI Windows & Android Workloads
         run: dotnet workload install maui-windows maui-android
 
       - name: Setup Java (for Android APK signing)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -49,20 +66,23 @@ jobs:
             "y" | & $sdkManager "platforms;android-36" "build-tools;36.0.0"
           }
 
-      - name: Publish Windows (win-x64)
+      - name: Publish Windows (win-x64, stripped symbols & unused languages)
         run: |
           dotnet publish MRA.v2/MRA.App/MRA.App.csproj `
             -f net10.0-windows10.0.19041.0 `
             -c Release `
             -o publish/windows-x64
 
-      - name: Package Windows ZIP
+      - name: Build Single Windows Setup EXE (LZMA2 Ultra Compressed)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Compress-Archive -Path "publish/windows-x64/*" -DestinationPath "release-assets/MyResearchAssistant-v2-Windows-x64.zip" -Force
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc "MRA.v2\installer\mra-windows.iss"
 
-      - name: Generate Release Signing Keystore & Publish Android APK
+      - name: Generate Release Signing Keystore & Publish Android ARM64 APK
         shell: pwsh
         run: |
           $ksPath = Join-Path $PWD "mra-release.keystore"
@@ -98,38 +118,34 @@ jobs:
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           $notes = @"
-          # MyResearchAssistant $tag (Windows & Android)
+          # MyResearchAssistant $tag (Windows EXE, Android APK & On-Demand Plugins)
 
-          Redesigned, lightweight native **Windows** and **Android** release built with **.NET 10 + .NET MAUI**.
+          Lightweight, fast native **Windows** and **Android** research assistant built with **.NET 10 + .NET MAUI**.
 
-          ## Core Features
-          - **Local & Online AI**: Ollama, LM Studio (local/LAN), Google Gemini, OpenAI, OpenRouter, DeepSeek, Anthropic, and custom OpenAI-compatible APIs.
-          - **Offline Folder Ingestion**: Scan any folder (PDF, DOCX, TXT, MD, HTML, CSV, JSON) into embedded SQLite + FTS5 and attach any number of documents to a chat.
-          - **Online Research Discovery**: Search OpenAlex, arXiv, and CrossRef; explore **References**, **Cited By**, and **Related Papers**; download open-access PDFs and export BibTeX/APA.
-          - **Basic Analysis**: Executive Summary, Key Findings, Methodology, Glossary, and Citation Extraction.
-          - **Concurrent Background Activities**: Run multiple indexing, search, download, and AI tasks simultaneously with live progress and cancellation.
-          - **i18n & Themes**: Light/Dark theme tokens and multi-language + RTL support.
-
-          ## Optional Plugins (Toggleable)
-          - **Extra Themes Pack** (Sepia Academic, Midnight OLED, Forest Focus, Solarized Paper, High Contrast)
-          - **Multi-AI Arena & Ensemble** (parallel multi-model querying + consensus synthesis)
-          - **Deeper Research Analysis** (Literature Matrix, Contradictions & Gaps, Claim Audit, Peer Review)
-          - **Mind Maps & Diagrams** (Mermaid mind maps, flowcharts, concept graphs, timelines)
-          - **Citation Snowballing**, **Hypothesis & Evidence Board**, **Active Recall Flashcards**, and **Voice Briefs**
+          ## What's New in $tag
+          - **Smaller Single-File Windows Installer (`.exe`) & Slimmer Android ARM64 APK**: LZMA2 ultra-compressed Windows Setup `.exe` (no manual ZIP extraction, no admin required), stripped debug symbols & unused satellite languages, and arm64 Android APK.
+          - **True On-Demand Plugins (0 Bundled by Default)**: The standalone app ships lean with zero plugins bundled. Install/uninstall tiny (~15–30 KB) plugin DLLs on demand from the in-app **Plugins** tab.
+          - **New Reference Managers Plugin**: Connect to **Zotero** (Local Desktop API or Web API), **Mendeley** (Web API), or import `.bib` (BibTeX) & `.ris` libraries.
+          - **Paginated Online Search + Filters**: Search thousands of papers across OpenAlex, arXiv, and CrossRef with **Load More** pagination, total result counts, Source/Sort/Year-Range/Open-Access filters.
+          - **Selective Multi-File Folder Import**: Preview files in a folder and uncheck unwanted files before importing, or use **Pick Files...** directly.
+          - **Smoother Windows Performance**: Virtualized lists (removed nested ScrollView lag), throttled background activity redraws, and optimized SQLite WAL queries.
+          - **Friendly Error Messages & Quick Tips**: Clear guidance for missing API keys, unreachable Ollama/LM Studio, rate limits, empty searches, and permission issues.
 
           ## Downloads
-          - **Windows (x64)**: Extract `MyResearchAssistant-v2-Windows-x64.zip` and run `MRA.App.exe`.
-          - **Android**: Install `MyResearchAssistant-v2-Android.apk` (Android 7.0 / API 24+).
+          - **Windows**: Run `MyResearchAssistant-v2-Windows-Setup.exe` (single-click user installer, no admin needed).
+          - **Android**: Install `MyResearchAssistant-v2-Android.apk` (ARM64, Android 7.0+).
+          - **Optional Plugins (`.dll`)**: Downloaded automatically by the app's **Plugins** tab, or drop into your app's `plugins/` folder.
           "@
 
           $notesFile = Join-Path $PWD "release_notes.md"
           Set-Content -Path $notesFile -Value $notes -Encoding UTF8
 
+          $assets = Get-ChildItem -Path release-assets -File | Select-Object -ExpandProperty FullName
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag release-assets/MyResearchAssistant-v2-Windows-x64.zip release-assets/MyResearchAssistant-v2-Android.apk --clobber
+            gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag release-assets/MyResearchAssistant-v2-Windows-x64.zip release-assets/MyResearchAssistant-v2-Android.apk `
+            gh release create $tag @assets `
               --title "MyResearchAssistant $tag (Windows & Android)" `
               --notes-file $notesFile
           }

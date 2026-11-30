@@ -17,5 +17,6 @@
     <ProjectReference Include="..\MRA.PluginAbstractions\MRA.PluginAbstractions.csproj" />
     <ProjectReference Include="..\MRA.Core\MRA.Core.csproj" />
     <ProjectReference Include="..\MRA.Plugins\MRA.Plugins.csproj" />
+    <ProjectReference Include="..\Plugins\MRA.Plugin.ReferenceManagers\MRA.Plugin.ReferenceManagers.csproj" />
   </ItemGroup>
 </Project>

@@ -35,15 +35,15 @@ public sealed class MraDatabase : IDisposable
     {
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
-        using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;";
-        pragma.ExecuteNonQuery();
         return conn;
     }
 
     private void InitializeSchema()
     {
         using var conn = OpenConnection();
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;";
+        pragma.ExecuteNonQuery();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS documents (

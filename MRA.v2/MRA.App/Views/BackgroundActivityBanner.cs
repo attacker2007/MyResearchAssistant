@@ -1,13 +1,11 @@
 using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.Core.Background;
-using MRA.Core.Models;
 
 namespace MRA.App.Views;
 
 /// <summary>
-/// Compact live banner showing all active concurrent background activities with progress and cancel buttons.
-/// Collapses automatically when idle so the workspace remains minimal.
+/// Throttled compact live banner showing concurrent background activities without causing UI redraw lag.
 /// </summary>
 public sealed class BackgroundActivityBanner : Border
 {
@@ -16,6 +14,7 @@ public sealed class BackgroundActivityBanner : Border
     private readonly VerticalStackLayout _list = new() { Spacing = 6 };
     private readonly Label _header = new() { FontAttributes = FontAttributes.Bold, FontSize = 13 };
     private readonly Button _clearBtn = new() { FontSize = 11, Padding = new Thickness(8, 4) };
+    private int _refreshScheduled;
 
     public BackgroundActivityBanner(IBackgroundActivityManager bg, LocalizationService loc)
     {
@@ -45,12 +44,23 @@ public sealed class BackgroundActivityBanner : Border
             Children = { topRow, _list }
         };
 
-        _bg.ActivitiesChanged += () => MainThread.BeginInvokeOnMainThread(Refresh);
-        _loc.PropertyChanged += (_, _) => MainThread.BeginInvokeOnMainThread(Refresh);
-        Refresh();
+        _bg.ActivitiesChanged += ScheduleRefresh;
+        _loc.PropertyChanged += (_, _) => ScheduleRefresh();
+        RefreshNow();
     }
 
-    private void Refresh()
+    private void ScheduleRefresh()
+    {
+        if (Interlocked.Exchange(ref _refreshScheduled, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            Interlocked.Exchange(ref _refreshScheduled, 0);
+            MainThread.BeginInvokeOnMainThread(RefreshNow);
+        });
+    }
+
+    private void RefreshNow()
     {
         var items = _bg.GetActivities();
         IsVisible = items.Count > 0;
@@ -60,7 +70,7 @@ public sealed class BackgroundActivityBanner : Border
         _clearBtn.Text = _loc["Bg_Clear"];
         _list.Children.Clear();
 
-        foreach (var act in items.Take(5))
+        foreach (var act in items.Take(4))
         {
             var row = new Grid
             {

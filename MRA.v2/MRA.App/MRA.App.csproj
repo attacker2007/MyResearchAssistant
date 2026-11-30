@@ -12,10 +12,15 @@
     <!-- Display name & identity -->
     <ApplicationTitle>MyResearchAssistant</ApplicationTitle>
     <ApplicationId>com.myresearchassistant.mra</ApplicationId>
-    <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
 
-    <!-- Windows unpackaged for easy local run + MSIX ready -->
+    <!-- Strip unused satellite languages and debug symbols in Release to keep binaries small -->
+    <SatelliteResourceLanguages>en;ar</SatelliteResourceLanguages>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+
+    <!-- Windows unpackaged for easy installer/portable packaging -->
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
@@ -26,6 +31,11 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(Configuration)' == 'Release'">
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <RunAOTCompilation>false</RunAOTCompilation>
   </PropertyGroup>
 
   <ItemGroup>
@@ -41,10 +51,10 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
   </ItemGroup>
 
+  <!-- Standalone app ships ONLY Core + PluginAbstractions; optional plugins are downloaded on demand! -->
   <ItemGroup>
     <ProjectReference Include="..\MRA.PluginAbstractions\MRA.PluginAbstractions.csproj" />
     <ProjectReference Include="..\MRA.Core\MRA.Core.csproj" />
-    <ProjectReference Include="..\MRA.Plugins\MRA.Plugins.csproj" />
   </ItemGroup>
 
 </Project>

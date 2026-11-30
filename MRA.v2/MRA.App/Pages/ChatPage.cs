@@ -7,6 +7,7 @@ using MRA.Core.AI;
 using MRA.Core.Analysis;
 using MRA.Core.Background;
 using MRA.Core.Documents;
+using MRA.Core.Errors;
 using MRA.Core.Models;
 using MRA.Core.Plugins;
 using MRA.Core.Storage;
@@ -250,9 +251,10 @@ public sealed class ChatPage : ContentPage
         if (string.IsNullOrWhiteSpace(text) || _isBusy) return;
 
         var profile = _state.ActiveProfile ?? _profiles.FirstOrDefault();
-        if (profile is null)
+        var validationError = FriendlyErrorHelper.ValidateProfileBeforeRequest(profile);
+        if (validationError is not null)
         {
-            await DisplayAlertAsync(_loc["Common_Error"], "Configure a local or online AI model in Settings first.", _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], validationError, _loc["Common_Close"]);
             return;
         }
 
@@ -277,7 +279,7 @@ public sealed class ChatPage : ContentPage
 
                     progress.Report((0.4, $"Streaming from {profile.Name}..."));
                     var sb = new StringBuilder();
-                    await foreach (var token in _ai.StreamCompleteAsync(profile, [("user", fullPrompt)],
+                    await foreach (var token in _ai.StreamCompleteAsync(profile!, ((string, string)[])[("user", fullPrompt)],
                         "You are a concise, accurate research assistant. Cite attached documents as [1], [2].", ct))
                     {
                         sb.Append(token);
@@ -289,7 +291,7 @@ public sealed class ChatPage : ContentPage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = "assistant",
-                ModelLabel = profile.Model,
+                ModelLabel = profile!.Model,
                 Content = answer
             };
             _messages.Add(assistantMsg);
@@ -301,7 +303,7 @@ public sealed class ChatPage : ContentPage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = "system",
-                Content = $"⚠️ {ex.Message}"
+                Content = $"⚠️ {FriendlyErrorHelper.FormatAiError(ex, profile)}"
             });
         }
         finally
@@ -315,9 +317,10 @@ public sealed class ChatPage : ContentPage
     {
         if (_isBusy) return;
         var profile = _state.ActiveProfile ?? _profiles.FirstOrDefault();
-        if (profile is null)
+        var validationError = FriendlyErrorHelper.ValidateProfileBeforeRequest(profile);
+        if (validationError is not null)
         {
-            await DisplayAlertAsync(_loc["Common_Error"], "Configure an AI provider in Settings first.", _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], validationError, _loc["Common_Close"]);
             return;
         }
 
@@ -351,7 +354,7 @@ public sealed class ChatPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlertAsync(_loc["Common_Error"], ex.Message, _loc["Common_Close"]);
+            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, profile), _loc["Common_Close"]);
         }
         finally
         {

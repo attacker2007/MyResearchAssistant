@@ -111,7 +111,7 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
     public async Task PluginHost_TogglesOptionalPlugins_PersistsState_AndRunsMultiAiAndDiagrams()
     {
         var fakeAi = new FakeAiClient();
-        var host = new PluginHost(_db, fakeAi);
+        var host = new PluginHost(_db, fakeAi, new HttpClient());
         var online = new OnlineResearchService(new HttpClient(), _db);
         MraBuiltInPlugins.RegisterAll(host, online);
 
@@ -119,6 +119,7 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
         var p1 = AiProviderProfile.CreatePreset(AiProviderKind.Ollama);
         p1.IsDefault = true;
         var p2 = AiProviderProfile.CreatePreset(AiProviderKind.Gemini);
+        p2.ApiKey = "test-api-key";
         await _db.UpsertProviderProfileAsync(p1);
         await _db.UpsertProviderProfileAsync(p2);
 
@@ -155,7 +156,7 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
         Assert.Contains("mindmap", diagram.DiagramCode);
 
         // Verify persistence across a new PluginHost instance
-        var host2 = new PluginHost(_db, fakeAi);
+        var host2 = new PluginHost(_db, fakeAi, new HttpClient());
         MraBuiltInPlugins.RegisterAll(host2, online);
         await host2.RestoreSavedStateAsync();
         Assert.True(host2.IsEnabled("mra.plugin.themes"));
@@ -218,6 +219,46 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
             [doc.Id]);
 
         Assert.Contains("FakeAI", output);
+    }
+
+    [Fact]
+    public async Task SelectiveFolderImport_SkipsUnwantedFiles()
+    {
+        var dir = Path.Combine(_tempDir, "selective");
+        Directory.CreateDirectory(dir);
+        var f1 = Path.Combine(dir, "keep1.txt");
+        var f2 = Path.Combine(dir, "skip_me.txt");
+        var f3 = Path.Combine(dir, "keep2.md");
+        await File.WriteAllTextAsync(f1, "Important paper 1");
+        await File.WriteAllTextAsync(f2, "Unwanted scratch notes");
+        await File.WriteAllTextAsync(f3, "Important paper 2");
+
+        var svc = new OfflineFolderService(_db);
+        var listed = svc.ListSupportedFiles(dir);
+        Assert.Equal(3, listed.Count);
+
+        var selected = listed.Where(p => !p.Contains("skip_me")).ToList();
+        var summary = await svc.IndexSelectedFilesAsync(selected, dir);
+        Assert.Equal(2, summary.IndexedCount);
+        Assert.DoesNotContain(summary.Documents, d => d.Title.Contains("skip_me"));
+    }
+
+    [Fact]
+    public async Task ReferenceManagersPlugin_ParsesBibTeXAndRis_AndFriendlyErrorsGiveTips()
+    {
+        const string bib = "@article{Doe2025, title={Lightweight Agents}, author={Jane Doe}, year={2025}, journal={AI Journal}, doi={10.1000/xyz}}";
+        var bibRes = await MRA.Plugin.ReferenceManagers.ReferenceManagersPlugin.ParseBibOrRisAsync(bib);
+        Assert.True(bibRes.Success);
+        Assert.Contains("Lightweight Agents", bibRes.ContentMarkdown);
+
+        const string ris = "TY  - JOUR\nTI  - Local RAG Systems\nAU  - Smith, A.\nPY  - 2026\nER  -\n";
+        var risRes = await MRA.Plugin.ReferenceManagers.ReferenceManagersPlugin.ParseBibOrRisAsync(ris);
+        Assert.True(risRes.Success);
+        Assert.Contains("Local RAG Systems", risRes.ContentMarkdown);
+
+        var missingKeyMsg = MRA.Core.Errors.FriendlyErrorHelper.ValidateProfileBeforeRequest(AiProviderProfile.CreatePreset(AiProviderKind.OpenAi));
+        Assert.NotNull(missingKeyMsg);
+        Assert.Contains("API key", missingKeyMsg);
     }
 
     private sealed class FakeAiClient : IAiClient

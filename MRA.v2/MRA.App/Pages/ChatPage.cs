@@ -39,9 +39,7 @@ public sealed class ChatPage : ContentPage
     private readonly List<FormattedChatMessageRow> _messages = [];
     private readonly Picker _sessionPicker = new() { VerticalOptions = LayoutOptions.Center };
     private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
-    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
-    private readonly Button _exportChatBtn = new() { Text = "Export .md", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
-    private readonly Button _deleteChatBtn = new() { Text = "Delete", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
+    private readonly Button _moreChatBtn = new() { Text = "⋯", FontSize = 13, Padding = new Thickness(10, 4), CornerRadius = 6 };
     private readonly Picker _modelPicker = new() { VerticalOptions = LayoutOptions.Center };
 
     private readonly HorizontalStackLayout _attachmentsBar = new() { Spacing = 6, VerticalOptions = LayoutOptions.Center };
@@ -90,12 +88,10 @@ public sealed class ChatPage : ContentPage
         _clearDocsBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
         _attachDocsBtn.Clicked += async (_, _) => await OpenAttachDocsModalAsync();
         _clearDocsBtn.Clicked += async (_, _) => await ClearAllAttachmentsAsync();
-        _renameChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-        _renameChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        _exportChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-        _exportChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        _deleteChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-        _deleteChatBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
+        _newChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _newChatBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        _moreChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _moreChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
 
         _sessionPicker.SelectedIndexChanged += async (_, _) =>
         {
@@ -105,17 +101,24 @@ public sealed class ChatPage : ContentPage
         };
 
         _newChatBtn.Clicked += async (_, _) => await _state.StartNewSessionAsync();
-        _renameChatBtn.Clicked += async (_, _) =>
+        _moreChatBtn.Clicked += async (_, _) =>
         {
-            var title = await DisplayPromptAsync("Rename Chat", "Enter a new chat title:", initialValue: _state.ActiveSession.Title);
-            if (!string.IsNullOrWhiteSpace(title))
-                await _state.RenameActiveSessionAsync(title);
-        };
-        _exportChatBtn.Clicked += async (_, _) => await ExportChatToObsidianMarkdownAsync();
-        _deleteChatBtn.Clicked += async (_, _) =>
-        {
-            var confirm = await DisplayAlertAsync("Delete Chat", $"Delete '{_state.ActiveSession.Title}' and its messages?", "Delete", "Cancel");
-            if (confirm) await _state.DeleteActiveSessionAsync();
+            var choice = await DisplayActionSheetAsync(_state.ActiveSession.Title, _loc["Common_Close"], null,
+                "Rename Chat", "Export to Markdown (.md)", "Delete Chat");
+            if (choice == "Rename Chat")
+            {
+                var title = await DisplayPromptAsync("Rename Chat", "Enter a new chat title:", initialValue: _state.ActiveSession.Title);
+                if (!string.IsNullOrWhiteSpace(title)) await _state.RenameActiveSessionAsync(title);
+            }
+            else if (choice == "Export to Markdown (.md)")
+            {
+                await ExportChatToObsidianMarkdownAsync();
+            }
+            else if (choice == "Delete Chat")
+            {
+                var confirm = await DisplayAlertAsync("Delete Chat", $"Delete '{_state.ActiveSession.Title}' and its messages?", "Delete", "Cancel");
+                if (confirm) await _state.DeleteActiveSessionAsync();
+            }
         };
 
         _modelPicker.SelectedIndexChanged += (_, _) =>
@@ -127,10 +130,11 @@ public sealed class ChatPage : ContentPage
         _sendBtn.Clicked += async (_, _) => await SendMessageAsync();
         _promptEntry.Completed += async (_, _) => await SendMessageAsync();
 
-        // Native ScrollView + VerticalStackLayout fixes Windows mouse-wheel stutter and enables reliable auto-scroll!
+        // Native ScrollView with generous right scrollbar padding for smooth Windows mouse-wheel & scrollbar use
         _messagesScroll = new ScrollView
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Always,
+            Padding = new Thickness(0, 4, 14, 12),
             Content = new VerticalStackLayout
             {
                 Spacing = 8,
@@ -138,47 +142,23 @@ public sealed class ChatPage : ContentPage
             }
         };
 
-        // Row 0: Clean inline Chat picker + Model picker (no WinUI Title header clipping!)
-        var chatLabel = new Label { Text = "Chat", FontSize = 12, FontAttributes = FontAttributes.Bold, WidthRequest = 46, VerticalOptions = LayoutOptions.Center };
-        chatLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
-        var modelLabel = new Label { Text = "Model", FontSize = 12, FontAttributes = FontAttributes.Bold, WidthRequest = 46, VerticalOptions = LayoutOptions.Center };
-        modelLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
-
-        var sessionRow = new Grid
+        // Compact Row 0: Chat Picker + New + More | Model Picker
+        var chatRow = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
-            ColumnSpacing = 8
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+            ColumnSpacing = 6
         };
-        sessionRow.Add(chatLabel, 0, 0);
-        sessionRow.Add(_sessionPicker, 1, 0);
+        chatRow.Add(_sessionPicker, 0, 0);
+        chatRow.Add(_newChatBtn, 1, 0);
+        chatRow.Add(_moreChatBtn, 2, 0);
+        chatRow.Add(_modelPicker, 3, 0);
 
-        var modelRow = new Grid
-        {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
-            ColumnSpacing = 8
-        };
-        modelRow.Add(modelLabel, 0, 0);
-        modelRow.Add(_modelPicker, 1, 0);
-
-        var sessionActionsScroll = new ScrollView
-        {
-            Orientation = ScrollOrientation.Horizontal,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            HeightRequest = 38,
-            Content = new HorizontalStackLayout
-            {
-                Spacing = 6,
-                VerticalOptions = LayoutOptions.Center,
-                Children = { _newChatBtn, _renameChatBtn, _exportChatBtn, _deleteChatBtn }
-            }
-        };
-
-        // Analysis + active plugin chips strip (explicit HeightRequest prevents bottom clipping on Windows)
+        // Analysis + active plugin chips strip
         var analysisScroll = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            HeightRequest = 40,
+            HeightRequest = 38,
             Content = _analysisBar
         };
         _analysisBar.VerticalOptions = LayoutOptions.Center;
@@ -193,17 +173,15 @@ public sealed class ChatPage : ContentPage
 
         var root = new Grid
         {
-            Padding = new Thickness(14),
-            RowSpacing = 8,
+            Padding = new Thickness(12, 8, 12, 10),
+            RowSpacing = 6,
             RowDefinitions =
             [
-                new RowDefinition(GridLength.Auto), // Chat picker row
-                new RowDefinition(GridLength.Auto), // Chat actions bar (never overflows!)
-                new RowDefinition(GridLength.Auto), // Model picker row
+                new RowDefinition(GridLength.Auto), // Compact Chat + Model bar
                 new RowDefinition(GridLength.Auto), // Slim activity pill
                 new RowDefinition(GridLength.Auto), // Attached docs
                 new RowDefinition(GridLength.Auto), // Analysis + active plugins
-                new RowDefinition(GridLength.Star), // Messages
+                new RowDefinition(GridLength.Star), // Spacious messages viewport
                 new RowDefinition(GridLength.Auto)  // Composer
             ]
         };
@@ -220,18 +198,16 @@ public sealed class ChatPage : ContentPage
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            HeightRequest = 38,
+            HeightRequest = 36,
             Content = attachmentsRow
         };
 
-        root.Add(sessionRow, 0, 0);
-        root.Add(sessionActionsScroll, 0, 1);
-        root.Add(modelRow, 0, 2);
-        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 3);
-        root.Add(attachmentsScroll, 0, 4);
-        root.Add(analysisScroll, 0, 5);
-        root.Add(_messagesScroll, 0, 6);
-        root.Add(composer, 0, 7);
+        root.Add(chatRow, 0, 0);
+        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 1);
+        root.Add(attachmentsScroll, 0, 2);
+        root.Add(analysisScroll, 0, 3);
+        root.Add(_messagesScroll, 0, 4);
+        root.Add(composer, 0, 5);
 
         Content = root;
 
@@ -295,9 +271,10 @@ public sealed class ChatPage : ContentPage
 
     private void AddPluginToolbarChip(string label, Func<Task> handler)
     {
-        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 14 };
-        btn.SetDynamicResource(Button.BackgroundColorProperty, "PrimaryColor");
-        btn.SetDynamicResource(Button.TextColorProperty, "PrimaryTextColor");
+        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 4), CornerRadius = 14, BorderWidth = 1 };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        btn.SetDynamicResource(Button.BorderColorProperty, "AccentColor");
         btn.Clicked += async (_, _) => await handler();
         _analysisBar.Children.Add(btn);
     }
@@ -413,8 +390,11 @@ public sealed class ChatPage : ContentPage
         var roleLabel = new Label { Text = row.RoleLabel, FontSize = 11, FontAttributes = FontAttributes.Bold };
         roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
 
-        var contentLabel = new Label { FormattedText = row.FormattedContent, FontSize = 13.5, LineBreakMode = LineBreakMode.WordWrap };
-        card.Content = new VerticalStackLayout { Spacing = 5, Children = { roleLabel, contentLabel } };
+        var primary = Color.FromArgb(_theme.CurrentTheme.Primary);
+        var accent = Color.FromArgb(_theme.CurrentTheme.Accent);
+        var richContent = MarkdownLatexFormatter.BuildRichContentView(row.Message.Content, primary, accent);
+
+        card.Content = new VerticalStackLayout { Spacing = 6, Children = { roleLabel, richContent } };
         _messagesStack.Children.Add(card);
         _loadedMessageCount = _messages.Count;
         _ = ScrollToBottomAsync();
@@ -601,11 +581,19 @@ public sealed class ChatPage : ContentPage
         finally { _isBusy = false; }
     }
 
-    private async Task<List<PluginDocumentInput>> GetAttachedPluginDocsAsync()
+    private async Task<List<PluginDocumentInput>> GetAttachedOrChatContextDocsAsync()
     {
         var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
-        return docs.Select(d => new PluginDocumentInput(d.Id, d.Title, d.Authors, d.Year,
+        var list = docs.Select(d => new PluginDocumentInput(d.Id, d.Title, d.Authors, d.Year,
             string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText, d.Doi, d.SourceUrl)).ToList();
+
+        // Automatically include current chat transcript so plugins ALWAYS link directly to what you're doing!
+        if (_messages.Count > 0)
+        {
+            var chatText = string.Join("\n\n", _messages.TakeLast(8).Select(m => $"{m.RoleLabel}: {m.Message.Content}"));
+            list.Add(new PluginDocumentInput(_state.ActiveSession.Id, $"Current Chat: {_state.ActiveSession.Title}", "Chat", DateTime.Now.Year, chatText));
+        }
+        return list;
     }
 
     private async Task RunDiagramPluginAsync()
@@ -617,8 +605,14 @@ public sealed class ChatPage : ContentPage
         var diag = viz.DiagramTypes.FirstOrDefault(d => d.FallbackTitle == choice);
         if (diag is null) return;
 
-        var topic = await DisplayPromptAsync(diag.FallbackTitle, "Optional topic or leave blank to use attached documents:");
-        var inputs = await GetAttachedPluginDocsAsync();
+        var inputs = await GetAttachedOrChatContextDocsAsync();
+        string? topic = null;
+        if (inputs.Count == 0)
+        {
+            topic = await DisplayPromptAsync(diag.FallbackTitle, "No docs or chat messages yet — enter a topic:");
+            if (string.IsNullOrWhiteSpace(topic)) return; // Respect Cancel!
+        }
+
         try
         {
             var res = await _bg.EnqueueAsync(diag.FallbackTitle, "Plugin",
@@ -643,7 +637,12 @@ public sealed class ChatPage : ContentPage
         var action = analysis.Actions.FirstOrDefault(a => a.FallbackTitle == choice);
         if (action is null) return;
 
-        var inputs = await GetAttachedPluginDocsAsync();
+        var inputs = await GetAttachedOrChatContextDocsAsync();
+        if (inputs.Count == 0)
+        {
+            await DisplayAlertAsync("Deeper Analysis", "Attach a document or start a chat first.", _loc["Common_Close"]);
+            return;
+        }
         try
         {
             var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
@@ -664,8 +663,10 @@ public sealed class ChatPage : ContentPage
         if (multi is null) return;
         var prompt = _promptEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(prompt))
-            prompt = await DisplayPromptAsync("Multi-AI Arena", "Enter prompt to query all your configured models in parallel:");
-        if (string.IsNullOrWhiteSpace(prompt)) return;
+            prompt = _messages.LastOrDefault(m => m.Message.Role == "user")?.Message.Content;
+        if (string.IsNullOrWhiteSpace(prompt))
+            prompt = await DisplayPromptAsync("Multi-AI Arena", "Enter prompt to query your configured models in parallel:");
+        if (string.IsNullOrWhiteSpace(prompt)) return; // Respect Cancel!
 
         var profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
         var targets = profiles.Take(3).Select(p => (p.Id, $"{p.Name} ({p.Model})")).ToList();
@@ -696,8 +697,14 @@ public sealed class ChatPage : ContentPage
         var selected = tool.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
         if (selected is null) return;
 
-        var inputs = await GetAttachedPluginDocsAsync();
-        string? extra = selected.RequiresDocuments ? null : await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
+        var inputs = await GetAttachedOrChatContextDocsAsync();
+        string? extra = null;
+        if (inputs.Count == 0)
+        {
+            extra = await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
+            if (string.IsNullOrWhiteSpace(extra)) return; // Respect Cancel!
+        }
+
         try
         {
             var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",

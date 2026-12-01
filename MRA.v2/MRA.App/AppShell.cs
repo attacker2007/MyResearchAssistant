@@ -80,6 +80,6 @@ public sealed class AppShell : Shell
         if (_chatFlyout is not null) _chatFlyout.Title = $"▸  {_loc["Nav_Chat"]}";
         if (_docsFlyout is not null) _docsFlyout.Title = $"◫  {_loc["Nav_Documents"]}";
         if (_pluginsFlyout is not null) _pluginsFlyout.Title = $"⊞  {_loc["Nav_Plugins"]}";
-        if (_settingsFlyout is not null) _settingsFlyout.Title = $"⚙  {_loc["Nav_Settings"]}";
+        if (_settingsFlyout is not null) _settingsFlyout.Title = $"≡  {_loc["Nav_Settings"]}";
     }
 }

@@ -30,7 +30,7 @@ public sealed class PdfReaderAnnotatorPlugin : IResearchToolPlugin
         DescriptionKey: "Plugin_PdfReader_Desc",
         FallbackName: "PDF Reader, Annotator & Saver",
         FallbackDescription: "Read PDFs page-by-page, add persistent page annotations & highlights, export notes, and save PDFs from online links/arXiv.",
-        Version: "2.2.0",
+        Version: "2.6.0",
         Category: PluginCategory.ResearchTool,
         IconGlyph: "📑",
         IsBuiltIn: false,
@@ -171,9 +171,12 @@ public sealed class PdfReaderAnnotatorPlugin : IResearchToolPlugin
             if (bytes.Length < 1024 || bytes[0] != (byte)'%' || bytes[1] != (byte)'P')
                 return new PluginExecutionResult(false, "Save Online PDF", "", "The URL did not return a valid PDF file (it may require publisher login or redirect to HTML).");
 
-            var docsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MRA_Saved_PDFs");
-            if (string.IsNullOrWhiteSpace(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)))
-                docsDir = Path.Combine(Path.GetTempPath(), "MRA_Saved_PDFs");
+            var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrWhiteSpace(baseDir))
+                baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(baseDir))
+                baseDir = Path.GetTempPath();
+            var docsDir = Path.Combine(baseDir, "MRA_Saved_PDFs");
 
             Directory.CreateDirectory(docsDir);
             var slug = Path.GetFileNameWithoutExtension(new Uri(url).AbsolutePath);

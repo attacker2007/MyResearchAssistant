@@ -31,7 +31,7 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
         DescriptionKey: "Plugin_RefManagers_Desc",
         FallbackName: "Reference Managers (Zotero / Mendeley / BibTeX)",
         FallbackDescription: "Sync items from Zotero (Local API or Web API), Mendeley Web API, or parse .bib / .ris libraries.",
-        Version: "2.1.0",
+        Version: "2.6.0",
         Category: PluginCategory.ResearchTool,
         IconGlyph: "📚",
         IsBuiltIn: false,

@@ -577,7 +577,10 @@ public sealed class SettingsPage : ContentPage
     {
         if (_latestUpdate is null) return;
 
-        var url = DeviceInfo.Platform == DevicePlatform.WinUI ? _latestUpdate.WindowsSetupUrl : _latestUpdate.AndroidApkUrl;
+        var useWindowsPatch = DeviceInfo.Platform == DevicePlatform.WinUI && !string.IsNullOrWhiteSpace(_latestUpdate.WindowsPatchZipUrl);
+        var url = DeviceInfo.Platform == DevicePlatform.WinUI
+            ? (_latestUpdate.WindowsPatchZipUrl ?? _latestUpdate.WindowsSetupUrl)
+            : _latestUpdate.AndroidApkUrl;
         if (string.IsNullOrWhiteSpace(url))
         {
             if (!string.IsNullOrWhiteSpace(_latestUpdate.ReleasePageUrl))
@@ -587,14 +590,18 @@ public sealed class SettingsPage : ContentPage
 
         try
         {
-            var fileName = DeviceInfo.Platform == DevicePlatform.WinUI ? "MRA-Update-Setup.exe" : "MRA-Update.apk";
+            var fileName = useWindowsPatch
+                ? "MRA-Update-Patch.zip"
+                : DeviceInfo.Platform == DevicePlatform.WinUI ? "MRA-Update-Setup.exe" : "MRA-Update.apk";
             var dest = System.IO.Path.Combine(FileSystem.CacheDirectory, fileName);
 
             _installUpdateBtn.IsEnabled = false;
             _updateProgressBar.Progress = 0;
             _updateProgressBar.IsVisible = true;
             _updateTipLabel.IsVisible = true;
-            _updateTipLabel.Text = UpdateTips[Random.Shared.Next(UpdateTips.Length)];
+            _updateTipLabel.Text = useWindowsPatch
+                ? "Fast delta update: downloading only the changed app files (~1-2 MB)..."
+                : UpdateTips[Random.Shared.Next(UpdateTips.Length)];
 
             int tipTick = 0;
             var uiProgress = new Progress<(double Progress, string Message)>(u =>
@@ -610,7 +617,28 @@ public sealed class SettingsPage : ContentPage
 
             await _updater.DownloadInstallerAsync(url, dest, uiProgress);
 
-            if (DeviceInfo.Platform == DevicePlatform.WinUI)
+            if (useWindowsPatch)
+            {
+                _updateStatusLabel.Text = "Applying lightweight patch — MRA will reopen automatically...";
+                var installDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+                var exePath = System.IO.Path.Combine(installDir, "MRA.App.exe");
+                var scriptPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mra_apply_patch.ps1");
+                var script = $$"""
+                Start-Sleep -Seconds 2
+                Expand-Archive -Path "{{dest}}" -DestinationPath "{{installDir}}" -Force
+                Start-Process -FilePath "{{exePath}}"
+                Remove-Item -Path "{{dest}}" -ErrorAction SilentlyContinue
+                """;
+                await File.WriteAllTextAsync(scriptPath, script);
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                    UseShellExecute = true
+                });
+                Application.Current?.Quit();
+            }
+            else if (DeviceInfo.Platform == DevicePlatform.WinUI)
             {
                 _updateStatusLabel.Text = "Installing update silently — MRA will reopen automatically...";
                 Process.Start(new ProcessStartInfo

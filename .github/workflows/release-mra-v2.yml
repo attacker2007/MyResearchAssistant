@@ -75,18 +75,40 @@ jobs:
             -c Release `
             -o publish/windows-x64
 
-      - name: Build Single Windows Setup EXE (LZMA2 Ultra Compressed)
+      - name: Build Single Windows Setup EXE & Lightweight Delta Patch ZIP
         shell: pwsh
         run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v', 'V')
+
+          # 1. Tiny Delta Patch ZIP (~1-2 MB) containing ONLY MRA app assemblies for fast in-app self-updates
+          New-Item -ItemType Directory -Force -Path publish/win-patch | Out-Null
+          $patchFiles = @(
+            "MRA.App.exe",
+            "MRA.App.dll",
+            "MRA.App.deps.json",
+            "MRA.App.runtimeconfig.json",
+            "MRA.Core.dll",
+            "MRA.PluginAbstractions.dll"
+          )
+          foreach ($f in $patchFiles) {
+            $src = Join-Path "publish/windows-x64" $f
+            if (Test-Path $src) { Copy-Item $src "publish/win-patch/$f" -Force }
+          }
+          Compress-Archive -Path "publish/win-patch/*" -DestinationPath "release-assets/MRA-$ver-win-patch.zip" -Force
+
+          # 2. Full Single-File Windows Setup EXE (with optional plugin selection checkboxes)
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y
           }
-          & $iscc "MRA.v2\installer\mra-windows.iss"
+          & $iscc "/DMyAppVersion=$ver" "MRA.v2\installer\mra-windows.iss"
 
       - name: Generate Release Signing Keystore & Publish Android ARM64 APK
         shell: pwsh
         run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v', 'V')
           $ksPath = Join-Path $PWD "mra-release.keystore"
           keytool -genkeypair -v -keystore $ksPath -alias mra `
             -keyalg RSA -keysize 2048 -validity 10000 `
@@ -111,7 +133,7 @@ jobs:
           if (-not $apk) {
             throw "No APK found in publish/android!"
           }
-          Copy-Item $apk.FullName "release-assets/MyResearchAssistant-v2-Android.apk" -Force
+          Copy-Item $apk.FullName "release-assets/MRA-$ver-android.apk" -Force
 
       - name: Create GitHub Release
         env:
@@ -119,24 +141,25 @@ jobs:
         shell: pwsh
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag -replace '^v', ''
           $notes = @"
-          # MyResearchAssistant $tag (Windows EXE, Android APK & On-Demand Plugins)
+          # MyResearchAssistant $tag (Windows, Android & On-Demand Plugins)
 
           Lightweight, fast native **Windows** and **Android** research assistant built with **.NET 10 + .NET MAUI**.
 
           ## What's New in $tag
-          - **Smaller Single-File Windows Installer (`.exe`) & Slimmer Android ARM64 APK**: LZMA2 ultra-compressed Windows Setup `.exe` (no manual ZIP extraction, no admin required), stripped debug symbols & unused satellite languages, and arm64 Android APK.
-          - **True On-Demand Plugins (0 Bundled by Default)**: The standalone app ships lean with zero plugins bundled. Install/uninstall tiny (~15–30 KB) plugin DLLs on demand from the in-app **Plugins** tab.
-          - **New Reference Managers Plugin**: Connect to **Zotero** (Local Desktop API or Web API), **Mendeley** (Web API), or import `.bib` (BibTeX) & `.ris` libraries.
-          - **Paginated Online Search + Filters**: Search thousands of papers across OpenAlex, arXiv, and CrossRef with **Load More** pagination, total result counts, Source/Sort/Year-Range/Open-Access filters.
-          - **Selective Multi-File Folder Import**: Preview files in a folder and uncheck unwanted files before importing, or use **Pick Files...** directly.
-          - **Smoother Windows Performance**: Virtualized lists (removed nested ScrollView lag), throttled background activity redraws, and optimized SQLite WAL queries.
-          - **Friendly Error Messages & Quick Tips**: Clear guidance for missing API keys, unreachable Ollama/LM Studio, rate limits, empty searches, and permission issues.
+          - **Tiny Delta Updates for Windows (`MRA-$ver-win-patch.zip`, ~1–2 MB)**: Existing Windows users auto-update by downloading only changed app binaries instead of re-downloading the full ~70 MB runtime!
+          - **Short, Versioned Release Filenames**: `MRA-$ver-win-setup.exe`, `MRA-$ver-win-patch.zip`, `MRA-$ver-android.apk`.
+          - **Optional Plugins in Windows Setup**: Choose **Minimal** (0 plugins, fastest) or **Custom** inside the Windows installer to pre-install any of the 8 plugins.
+          - **Native Markdown Tables & Improved Chat Scrolling**: Pipe tables (`| Col | Col |`) render as crisp bordered native tables; improved mouse-wheel scrolling in Chat.
+          - **Popup-Free Context-Aware Plugins**: Plugins automatically use your open chat & attached documents (no unnecessary DOI/text prompts), fixed Cancel-still-proceeding bugs, added **How to use** guides and **Resource impact** notices + warnings when 4+ plugins are enabled.
+          - **Cleaner UI**: Monochrome sidebar icons, compact single-row Chat header, subtle bordered plugin pills, and synced `v$ver` plugin versioning with in-app plugin updates.
 
           ## Downloads
-          - **Windows**: Run `MyResearchAssistant-v2-Windows-Setup.exe` (single-click user installer, no admin needed).
-          - **Android**: Install `MyResearchAssistant-v2-Android.apk` (ARM64, Android 7.0+).
-          - **Optional Plugins (`.dll`)**: Downloaded automatically by the app's **Plugins** tab, or drop into your app's `plugins/` folder.
+          - **Windows (New Install)**: Run `MRA-$ver-win-setup.exe` (single-click user installer, optional plugin checkboxes, no admin needed).
+          - **Windows (Fast Delta Patch)**: `MRA-$ver-win-patch.zip` (used automatically by in-app **Settings → Check for Updates**).
+          - **Android**: Install `MRA-$ver-android.apk` (ARM64, Android 7.0+).
+          - **Optional Plugins (`.dll`)**: Installed on-demand via the in-app **Plugins** tab (all synced to `v$ver`).
           "@
 
           $notesFile = Join-Path $PWD "release_notes.md"

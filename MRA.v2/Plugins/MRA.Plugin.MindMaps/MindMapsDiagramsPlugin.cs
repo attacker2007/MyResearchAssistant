@@ -14,7 +14,7 @@ public sealed class MindMapsDiagramsPlugin : IVisualizationPlugin
         DescriptionKey: "Plugin_MindMaps_Desc",
         FallbackName: "Mind Maps & Diagrams",
         FallbackDescription: "Generate Mermaid mind maps, methodology flowcharts, concept graphs, and research timelines from documents or prompts.",
-        Version: "2.1.0",
+        Version: "2.6.0",
         Category: PluginCategory.Visualization,
         IconGlyph: "🕸️",
         IsBuiltIn: false,

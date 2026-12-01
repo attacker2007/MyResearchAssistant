@@ -66,16 +66,22 @@ public sealed class PdfReaderModalPage : ContentPage
                         <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
                         <style>body{margin:0;background:#111;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;}canvas{max-width:100%;box-shadow:0 2px 8px rgba(0,0,0,.4);}</style>
                         </head><body><div id="pages"></div><script>
-                        const raw=atob("{{b64}}");const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
-                        pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-                        pdfjsLib.getDocument({data:arr}).promise.then(async pdf=>{
-                          const container=document.getElementById('pages');
-                          for(let p=1;p<=Math.min(pdf.numPages,30);p++){
-                            const page=await pdf.getPage(p);const vp=page.getViewport({scale:1.5});
-                            const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
-                            container.appendChild(c);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-                          }
-                        });
+                        if (typeof pdfjsLib === 'undefined') {
+                          document.getElementById('pages').innerHTML = '<div style="color:#E2E8F0;padding:24px;font-family:system-ui;text-align:center;">Offline or PDF renderer unavailable.<br/>Tap <b>Text View</b> or <b>External</b> above to view this PDF.</div>';
+                        } else {
+                          const raw=atob("{{b64}}");const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
+                          pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                          pdfjsLib.getDocument({data:arr}).promise.then(async pdf=>{
+                            const container=document.getElementById('pages');
+                            for(let p=1;p<=Math.min(pdf.numPages,30);p++){
+                              const page=await pdf.getPage(p);const vp=page.getViewport({scale:1.5});
+                              const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+                              container.appendChild(c);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+                            }
+                          }).catch(err=>{
+                            document.getElementById('pages').innerHTML = '<div style="color:#F87171;padding:24px;font-family:system-ui;">Could not render PDF canvas: ' + err.message + '<br/>Tap <b>Text View</b> or <b>External</b> above.</div>';
+                          });
+                        }
                         </script></body></html>
                         """;
                         MainThread.BeginInvokeOnMainThread(() => _pdfWebView.Source = new HtmlWebViewSource { Html = html });
@@ -270,10 +276,23 @@ public sealed class DiagramViewerModalPage : ContentPage
               <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
             </head>
             <body>
-              <div class="mermaid">{{escaped}}</div>
+              <div id="status" style="display:none;margin-bottom:12px;padding:10px;border-radius:8px;border:1px solid #475569;font-size:13px;"></div>
+              <div class="mermaid" id="diagram">{{escaped}}</div>
               <script>
                 if (window.mermaid) {
-                  mermaid.initialize({ startOnLoad: true, theme: '{{theme}}', securityLevel: 'loose' });
+                  try {
+                    mermaid.initialize({ startOnLoad: true, theme: '{{theme}}', securityLevel: 'loose' });
+                  } catch (e) {
+                    const s = document.getElementById('status');
+                    s.style.display = 'block';
+                    s.textContent = 'Diagram renderer error: ' + e.message + ' — showing source below.';
+                  }
+                } else {
+                  const s = document.getElementById('status');
+                  s.style.display = 'block';
+                  s.textContent = 'Offline mode: interactive diagram renderer requires internet. Showing Mermaid source below (tap Copy Mermaid to paste elsewhere).';
+                  document.getElementById('diagram').style.whiteSpace = 'pre-wrap';
+                  document.getElementById('diagram').style.fontFamily = 'monospace';
                 }
               </script>
             </body>

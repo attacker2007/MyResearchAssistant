@@ -21,7 +21,9 @@ public sealed record PluginCatalogItem(
     PluginCategory Category,
     string DllFileName,
     string DownloadUrl,
-    string Version = "2.1.0"
+    string Version = "2.6.0",
+    string ResourceImpact = "Low",
+    string HowToUse = ""
 );
 
 /// <summary>
@@ -46,28 +48,36 @@ public sealed class PluginHost
     [
         new("mra.plugin.themes", "Extra Themes Pack",
             "Curated reading palettes: Sepia Academic, Midnight OLED, Forest Focus, Solarized Paper, High Contrast.",
-            "◐", PluginCategory.Theme, "MRA.Plugin.Themes.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.Themes.dll"),
+            "◐", PluginCategory.Theme, "MRA.Plugin.Themes.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.Themes.dll",
+            "2.6.0", "Low", "Open Settings → Theme dropdown to switch palettes."),
         new("mra.plugin.multiai", "Multi-AI Arena & Ensemble",
             "Query 2+ local/online models in parallel, compare side-by-side, and synthesize consensus.",
-            "⊞", PluginCategory.MultiAi, "MRA.Plugin.MultiAi.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MultiAi.dll"),
+            "⊞", PluginCategory.MultiAi, "MRA.Plugin.MultiAi.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MultiAi.dll",
+            "2.6.0", "Medium (2–3x API calls)", "In Chat, type a prompt and tap '⊞ Multi-AI' to query your configured models in parallel."),
         new("mra.plugin.deepanalysis", "Deeper Research Analysis",
             "Literature Synthesis Matrix, Contradictions & Research Gaps, Claim-to-Evidence Audit, Peer Review.",
-            "◈", PluginCategory.Analysis, "MRA.Plugin.DeepAnalysis.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.DeepAnalysis.dll"),
+            "◈", PluginCategory.Analysis, "MRA.Plugin.DeepAnalysis.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.DeepAnalysis.dll",
+            "2.6.0", "Low", "Attach documents in Chat, then tap '◈ Deep Analysis' in the Chat toolbar."),
         new("mra.plugin.mindmaps", "Mind Maps & Diagrams",
-            "Generate Mermaid mind maps, methodology flowcharts, concept graphs, and research timelines.",
-            "❖", PluginCategory.Visualization, "MRA.Plugin.MindMaps.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MindMaps.dll"),
+            "Generate interactive Mermaid mind maps, methodology flowcharts, concept graphs, and timelines.",
+            "❖", PluginCategory.Visualization, "MRA.Plugin.MindMaps.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MindMaps.dll",
+            "2.6.0", "Medium (WebView)", "In Chat, tap '❖ Diagram' — automatically visualizes your current chat & attached papers."),
         new("mra.plugin.refmanagers", "Reference Managers (Zotero / Mendeley / BibTeX)",
             "Sync Zotero (Local or Web API), Mendeley API, or import .bib / .ris libraries straight into Documents.",
-            "▤", PluginCategory.ResearchTool, "MRA.Plugin.ReferenceManagers.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ReferenceManagers.dll"),
+            "▤", PluginCategory.ResearchTool, "MRA.Plugin.ReferenceManagers.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ReferenceManagers.dll",
+            "2.6.0", "Low", "Open Documents → Offline tab → tap '▤ Ref Manager' to import your library."),
         new("mra.plugin.pdfreader", "PDF Reader, Annotator & Online Saver",
             "Render actual PDF files visually, save page highlights & annotations, and download online PDFs.",
-            "◫", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll"),
+            "◫", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll",
+            "2.6.0", "Medium (WebView)", "Tap 'Open' on any document in Documents, or click an attached doc chip in Chat."),
         new("mra.plugin.webviewer", "Webpage Renderer & Preview",
             "Preview online papers, DOIs, and web pages right inside MRA with an integrated WebView.",
-            "◎", PluginCategory.ResearchTool, "MRA.Plugin.WebViewer.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.WebViewer.dll"),
+            "◎", PluginCategory.ResearchTool, "MRA.Plugin.WebViewer.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.WebViewer.dll",
+            "2.6.0", "Medium (WebView)", "In Documents → Online Search, tap '◎ Preview' on any search result."),
         new("mra.plugin.researchtools", "Research Companion Pack",
-            "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, and Voice Briefs.",
-            "✦", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll")
+            "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, Voice Briefs & 2-Host Podcast.",
+            "✦", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll",
+            "2.6.0", "Low", "In Chat, tap '✦ Tools' — automatically uses your current chat & attached papers.")
     ];
 
     public PluginHost(MraDatabase db, IAiClient ai, HttpClient http)

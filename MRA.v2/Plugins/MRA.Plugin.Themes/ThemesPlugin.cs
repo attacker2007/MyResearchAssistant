@@ -10,7 +10,7 @@ public sealed class ThemesPlugin : IThemePlugin
         DescriptionKey: "Plugin_Themes_Desc",
         FallbackName: "Extra Themes Pack",
         FallbackDescription: "Adds curated reading and research palettes: Sepia Academic, Midnight OLED, Solarized Paper, Forest Focus, and High Contrast.",
-        Version: "1.0.0",
+        Version: "2.6.0",
         Category: PluginCategory.Theme,
         IconGlyph: "🎨",
         IsBuiltIn: true,

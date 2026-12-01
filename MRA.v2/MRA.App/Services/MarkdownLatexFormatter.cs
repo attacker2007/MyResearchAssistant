@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace MRA.App.Services;
 
@@ -132,5 +133,119 @@ public static class MarkdownLatexFormatter
             expr = expr.Replace("{", "").Replace("}", "");
             return m.Groups[1].Success ? $"\n    {expr}\n" : expr;
         });
+    }
+
+    /// <summary>
+    /// Renders Markdown + LaTeX AND real bordered Grid tables when pipe tables (| Col | Col |) are present.
+    /// </summary>
+    public static View BuildRichContentView(string rawText, Color primaryColor, Color accentColor)
+    {
+        if (string.IsNullOrWhiteSpace(rawText) || !rawText.Contains('|'))
+        {
+            return new Label
+            {
+                FormattedText = Format(rawText, primaryColor, accentColor),
+                FontSize = 13.5,
+                LineBreakMode = LineBreakMode.WordWrap
+            };
+        }
+
+        var container = new VerticalStackLayout { Spacing = 8 };
+        var lines = rawText.Replace("\r\n", "\n").Split('\n');
+        var textBuf = new List<string>();
+        int i = 0;
+
+        void FlushText()
+        {
+            if (textBuf.Count == 0) return;
+            var block = string.Join("\n", textBuf).Trim();
+            textBuf.Clear();
+            if (!string.IsNullOrWhiteSpace(block))
+            {
+                container.Children.Add(new Label
+                {
+                    FormattedText = Format(block, primaryColor, accentColor),
+                    FontSize = 13.5,
+                    LineBreakMode = LineBreakMode.WordWrap
+                });
+            }
+        }
+
+        while (i < lines.Length)
+        {
+            // Detect Markdown table: header row with '|' followed by separator row like |---|---|
+            if (i + 1 < lines.Length &&
+                lines[i].Contains('|') &&
+                Regex.IsMatch(lines[i + 1].Trim(), @"^\|?[\s:\-]+\|[\s:\-\|]+$"))
+            {
+                FlushText();
+                var tableRows = new List<string[]>();
+                tableRows.Add(SplitTableRow(lines[i]));
+                i += 2; // skip header + separator
+                while (i < lines.Length && lines[i].Contains('|') && !string.IsNullOrWhiteSpace(lines[i]))
+                {
+                    tableRows.Add(SplitTableRow(lines[i]));
+                    i++;
+                }
+                container.Children.Add(BuildTableGrid(tableRows, accentColor));
+                continue;
+            }
+
+            textBuf.Add(lines[i]);
+            i++;
+        }
+
+        FlushText();
+        return container;
+    }
+
+    private static string[] SplitTableRow(string line) =>
+        line.Trim().Trim('|').Split('|').Select(c => ConvertLatex(c.Trim())).ToArray();
+
+    private static View BuildTableGrid(List<string[]> rows, Color accentColor)
+    {
+        int colCount = rows.Max(r => r.Length);
+        var grid = new Grid { ColumnSpacing = 1, RowSpacing = 1 };
+        for (int c = 0; c < colCount; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var isHeader = r == 0;
+            for (int c = 0; c < colCount; c++)
+            {
+                var cellText = c < rows[r].Length ? rows[r][c] : "";
+                var cellBorder = new Border
+                {
+                    Padding = new Thickness(10, 6),
+                    StrokeThickness = 0.5,
+                    MaximumWidthRequest = 260,
+                    Content = new Label
+                    {
+                        Text = cellText.Replace("**", ""),
+                        FontSize = isHeader ? 12.5 : 12,
+                        FontAttributes = isHeader ? FontAttributes.Bold : FontAttributes.None,
+                        TextColor = isHeader ? accentColor : null,
+                        LineBreakMode = LineBreakMode.WordWrap
+                    }
+                };
+                cellBorder.SetDynamicResource(Border.BackgroundColorProperty, isHeader || r % 2 == 0 ? "SurfaceElevatedColor" : "SurfaceColor");
+                cellBorder.SetDynamicResource(Border.StrokeProperty, "BorderColor");
+                grid.Add(cellBorder, c, r);
+            }
+        }
+
+        return new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Default,
+            Content = new Border
+            {
+                StrokeShape = new RoundRectangle { CornerRadius = 8 },
+                StrokeThickness = 1,
+                Content = grid
+            }
+        };
     }
 }

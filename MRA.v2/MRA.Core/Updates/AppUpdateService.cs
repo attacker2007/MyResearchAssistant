@@ -10,6 +10,7 @@ public sealed record AppUpdateInfo(
     string ReleaseNotes,
     string ReleasePageUrl,
     string? WindowsSetupUrl,
+    string? WindowsPatchZipUrl,
     string? AndroidApkUrl
 );
 
@@ -38,6 +39,7 @@ public sealed class AppUpdateService
         var htmlUrl = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
 
         string? winUrl = null;
+        string? winPatchUrl = null;
         string? apkUrl = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
@@ -46,6 +48,7 @@ public sealed class AppUpdateService
                 var name = a.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
                 var dl = a.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
                 if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) winUrl = dl;
+                else if (name.EndsWith("-win-patch.zip", StringComparison.OrdinalIgnoreCase)) winPatchUrl = dl;
                 else if (name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) apkUrl = dl;
             }
         }
@@ -57,7 +60,7 @@ public sealed class AppUpdateService
                         ? vLatest > vCurr
                         : !string.Equals(latestClean, currentClean, StringComparison.OrdinalIgnoreCase);
 
-        return new AppUpdateInfo(hasUpdate, currentClean, latestClean, title, body, htmlUrl, winUrl, apkUrl);
+        return new AppUpdateInfo(hasUpdate, currentClean, latestClean, title, body, htmlUrl, winUrl, winPatchUrl, apkUrl);
     }
 
     public async Task<string> DownloadInstallerAsync(

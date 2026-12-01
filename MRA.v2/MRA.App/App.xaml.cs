@@ -38,12 +38,21 @@ public partial class App : Application
 
     private async Task BootstrapAsync()
     {
-        var savedLang = await _db.GetSettingAsync("app.language");
-        if (!string.IsNullOrWhiteSpace(savedLang))
-            _loc.SetCulture(savedLang);
+        try
+        {
+            var savedLang = await _db.GetSettingAsync("app.language");
+            if (!string.IsNullOrWhiteSpace(savedLang))
+                _loc.SetCulture(savedLang);
+        }
+        catch { /* fallback to default locale */ }
 
-        await _plugins.RestoreSavedStateAsync();
-        await _theme.RestoreSavedThemeAsync();
-        await _state.InitializeAsync();
+        try { await _plugins.RestoreSavedStateAsync(); }
+        catch { /* isolate faulty external plugin from blocking startup */ }
+
+        try { await _theme.RestoreSavedThemeAsync(); }
+        catch { /* fallback to default dark theme */ }
+
+        try { await _state.InitializeAsync(); }
+        catch { /* recover gracefully */ }
     }
 }

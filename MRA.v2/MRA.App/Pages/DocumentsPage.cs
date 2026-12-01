@@ -49,7 +49,7 @@ public sealed class OnlinePaperRow
 
 /// <summary>
 /// Fast, virtualized Documents hub:
-/// - Atomic ItemsSource updates & flat HorizontalStackLayout cards (zero WinUI FlexLayout lag)
+/// - Atomic ItemsSource updates and flat HorizontalStackLayout cards (zero WinUI FlexLayout lag)
 /// - Selective multi-file folder import + Delete individual files or entire imported folders
 /// - Paginated Online Search (20/source) + Filters + Back-to-Search for References/Cited By/Related
 /// </summary>
@@ -729,8 +729,27 @@ public sealed class DocumentsPage : ContentPage
                 PickerTitle = "Select research documents (PDF, DOCX, TXT, MD, HTML, CSV)"
             });
 
-            var paths = picked?.Select(f => f.FullPath).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (paths is null || paths.Count == 0) return;
+            if (picked is null) return;
+            var paths = new List<string>();
+            var importCacheDir = System.IO.Path.Combine(FileSystem.AppDataDirectory, "imports");
+            foreach (var f in picked)
+            {
+                if (!string.IsNullOrWhiteSpace(f.FullPath) && File.Exists(f.FullPath))
+                {
+                    paths.Add(f.FullPath);
+                }
+                else
+                {
+                    // Android SAF fallback: copy stream into AppData/imports so PdfPig/extractors can read it cleanly
+                    Directory.CreateDirectory(importCacheDir);
+                    var dest = System.IO.Path.Combine(importCacheDir, f.FileName);
+                    await using var src = await f.OpenReadAsync();
+                    await using var dst = File.Create(dest);
+                    await src.CopyToAsync(dst);
+                    paths.Add(dest);
+                }
+            }
+            if (paths.Count == 0) return;
 
             var summary = await _bg.EnqueueAsync(
                 $"Import {paths.Count} picked file(s)",

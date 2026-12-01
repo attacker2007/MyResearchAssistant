@@ -8,7 +8,7 @@ using MRA.Core.Plugins;
 namespace MRA.App.Pages;
 
 /// <summary>
-/// Clean Plugin Marketplace & Manager.
+/// Clean Plugin Marketplace and Manager.
 /// Plugins are installed/toggled here and integrate directly into Chat, Documents, and Settings.
 /// </summary>
 public sealed class PluginsPage : ContentPage

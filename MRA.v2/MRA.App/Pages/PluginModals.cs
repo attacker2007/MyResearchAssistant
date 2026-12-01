@@ -6,9 +6,9 @@ using MRA.PluginAbstractions;
 namespace MRA.App.Pages;
 
 /// <summary>
-/// True visual PDF Reader & Annotator modal unlocked by the PDF Reader plugin.
+/// True visual PDF Reader and Annotator modal unlocked by the PDF Reader plugin.
 /// Renders the actual PDF visually inside WebView (native WebView2 PDF viewer on Windows,
-/// PDF.js / URL viewer on Android) with a toggleable Text View and persistent page annotations.
+/// async PDF.js canvas on Android with 8 MB memory guard) with Text View fallback and annotations.
 /// </summary>
 public sealed class PdfReaderModalPage : ContentPage
 {
@@ -54,28 +54,38 @@ public sealed class PdfReaderModalPage : ContentPage
             }
             else
             {
-                // Android: render actual PDF via embedded PDF.js canvas using base64 data
-                var b64 = Convert.ToBase64String(File.ReadAllBytes(doc.FilePath!));
-                _pdfWebView.Source = new HtmlWebViewSource
+                // Android: guard RAM (cap inline base64 PDF.js at 8 MB) and load asynchronously off UI thread
+                var fi = new FileInfo(doc.FilePath!);
+                if (fi.Length <= 8 * 1024 * 1024)
                 {
-                    Html = $$"""
-                    <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
-                    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-                    <style>body{margin:0;background:#111;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;}canvas{max-width:100%;box-shadow:0 2px 8px rgba(0,0,0,.4);}</style>
-                    </head><body><div id="pages"></div><script>
-                    const raw=atob("{{b64}}");const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
-                    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-                    pdfjsLib.getDocument({data:arr}).promise.then(async pdf=>{
-                      const container=document.getElementById('pages');
-                      for(let p=1;p<=Math.min(pdf.numPages,30);p++){
-                        const page=await pdf.getPage(p);const vp=page.getViewport({scale:1.5});
-                        const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
-                        container.appendChild(c);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-                      }
+                    _ = Task.Run(() =>
+                    {
+                        var b64 = Convert.ToBase64String(File.ReadAllBytes(doc.FilePath!));
+                        var html = $$"""
+                        <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                        <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+                        <style>body{margin:0;background:#111;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;}canvas{max-width:100%;box-shadow:0 2px 8px rgba(0,0,0,.4);}</style>
+                        </head><body><div id="pages"></div><script>
+                        const raw=atob("{{b64}}");const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
+                        pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                        pdfjsLib.getDocument({data:arr}).promise.then(async pdf=>{
+                          const container=document.getElementById('pages');
+                          for(let p=1;p<=Math.min(pdf.numPages,30);p++){
+                            const page=await pdf.getPage(p);const vp=page.getViewport({scale:1.5});
+                            const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+                            container.appendChild(c);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+                          }
+                        });
+                        </script></body></html>
+                        """;
+                        MainThread.BeginInvokeOnMainThread(() => _pdfWebView.Source = new HtmlWebViewSource { Html = html });
                     });
-                    </script></body></html>
-                    """
-                };
+                }
+                else
+                {
+                    _pdfWebView.IsVisible = false;
+                    _textModeContainer.IsVisible = true;
+                }
             }
         }
         else if (!string.IsNullOrWhiteSpace(doc.PdfUrl))
@@ -113,7 +123,11 @@ public sealed class PdfReaderModalPage : ContentPage
         var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
         closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        closeBtn.Clicked += async (_, _) =>
+        {
+            _pdfWebView.Source = new HtmlWebViewSource { Html = "" };
+            await Navigation.PopModalAsync();
+        };
 
         var topBar = new Grid
         {
@@ -228,7 +242,7 @@ public sealed class PdfReaderModalPage : ContentPage
 }
 
 /// <summary>
-/// Interactive Mermaid diagram viewer unlocked by the Mind Maps & Diagrams plugin.
+/// Interactive Mermaid diagram viewer unlocked by the Mind Maps and Diagrams plugin.
 /// </summary>
 public sealed class DiagramViewerModalPage : ContentPage
 {
@@ -284,7 +298,11 @@ public sealed class DiagramViewerModalPage : ContentPage
         var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
         closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        closeBtn.Clicked += async (_, _) =>
+        {
+            webView.Source = new HtmlWebViewSource { Html = "" };
+            await Navigation.PopModalAsync();
+        };
 
         var topBar = new Grid
         {

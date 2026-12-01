@@ -133,10 +133,11 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public FlowDirection FlowDirection => IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
     public IReadOnlyList<(string Code, string DisplayName)> SupportedLanguages { get; } =
-    [
-        ("en", "English"),
-        ("ar", "العربية (RTL)")
-    ];
+        new (string Code, string DisplayName)[]
+        {
+            ("en", "English"),
+            ("ar", "العربية (RTL)")
+        };
 
     public string this[string key] => Get(key);
 

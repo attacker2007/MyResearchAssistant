@@ -53,6 +53,8 @@ public sealed class ChatPage : ContentPage
 
     private List<AiProviderProfile> _profiles = [];
     private List<ChatSession> _sessions = [];
+    private string? _loadedSessionId;
+    private int _loadedMessageCount = -1;
     private bool _suppressSessionChange;
     private bool _isBusy;
 
@@ -330,6 +332,11 @@ public sealed class ChatPage : ContentPage
     private async Task LoadSessionMessagesAsync()
     {
         var msgs = await Task.Run(() => _db.GetChatMessagesAsync(_state.ActiveSession.Id));
+        if (_loadedSessionId == _state.ActiveSession.Id && _loadedMessageCount == msgs.Count)
+            return;
+
+        _loadedSessionId = _state.ActiveSession.Id;
+        _loadedMessageCount = msgs.Count;
         _messages.Clear();
         foreach (var m in msgs) _messages.Add(ToRow(m));
     }

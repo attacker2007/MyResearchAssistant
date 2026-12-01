@@ -285,6 +285,48 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
         Assert.DoesNotContain("Hello page 1", readRes.ContentMarkdown);
     }
 
+    [Fact]
+    public async Task PluginHost_DynamicallyLoadsEnablesAndUnloadsAllStandalonePluginDlls()
+    {
+        var pluginsRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Plugins"));
+        if (!Directory.Exists(pluginsRoot)) return; // Skip only if running outside repo layout
+
+        var stagingDir = Path.Combine(_tempDir, "staged_plugins");
+        Directory.CreateDirectory(stagingDir);
+
+        int copied = 0;
+        foreach (var item in PluginHost.OfficialCatalog)
+        {
+            var projName = Path.GetFileNameWithoutExtension(item.DllFileName);
+            var releaseDll = Path.Combine(pluginsRoot, projName, "bin", "Release", "net10.0", item.DllFileName);
+            var debugDll = Path.Combine(pluginsRoot, projName, "bin", "Debug", "net10.0", item.DllFileName);
+            var src = File.Exists(releaseDll) ? releaseDll : File.Exists(debugDll) ? debugDll : null;
+            if (src is not null)
+            {
+                File.Copy(src, Path.Combine(stagingDir, item.DllFileName), overwrite: true);
+                copied++;
+            }
+        }
+
+        if (copied == 0) return;
+
+        var host = new PluginHost(_db, new FakeAiClient(), new HttpClient());
+        var loadedCount = host.DiscoverExternalPlugins(stagingDir);
+        Assert.Equal(copied, loadedCount);
+
+        foreach (var p in host.GetAllPlugins())
+        {
+            await host.SetEnabledAsync(p.Plugin.Manifest.Id, true);
+            Assert.True(host.IsEnabled(p.Plugin.Manifest.Id));
+            Assert.True(p.IsInitialized);
+        }
+
+        // Verify clean uninstall unloads and deletes DLL without Windows file lock error
+        var firstCatalog = PluginHost.OfficialCatalog.First(c => File.Exists(Path.Combine(stagingDir, c.DllFileName)));
+        Assert.True(await host.UninstallAsync(firstCatalog.DllFileName));
+        Assert.False(File.Exists(Path.Combine(stagingDir, firstCatalog.DllFileName)));
+    }
+
     private sealed class FakeAiClient : IAiClient
     {
         public Task<string> CompleteAsync(AiProviderProfile profile, IReadOnlyList<(string Role, string Content)> messages, string? systemPrompt = null, CancellationToken ct = default)

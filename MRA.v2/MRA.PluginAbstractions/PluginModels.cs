@@ -58,8 +58,17 @@ public sealed record PluginManifest(
         bool RequiresNetwork)
         : this(Id, NameKey, DescriptionKey, FallbackName, FallbackDescription, Version, Category,
             Author, IconGlyph, IsBuiltIn, RequiresNetwork,
-            Category == PluginCategory.Theme ? PluginIntegrationSlot.ThemeProvider : PluginIntegrationSlot.ChatToolbar)
+            ResolveLegacySlot(Id, Category))
     {
+    }
+
+    private static PluginIntegrationSlot ResolveLegacySlot(string id, PluginCategory category)
+    {
+        if (category == PluginCategory.Theme) return PluginIntegrationSlot.ThemeProvider;
+        if (id.Equals("mra.plugin.refmanagers", StringComparison.OrdinalIgnoreCase)) return PluginIntegrationSlot.DocumentsToolbar;
+        if (id.Equals("mra.plugin.pdfreader", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("mra.plugin.webviewer", StringComparison.OrdinalIgnoreCase)) return PluginIntegrationSlot.DocumentCardAction;
+        return PluginIntegrationSlot.ChatToolbar;
     }
 }
 

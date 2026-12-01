@@ -167,7 +167,14 @@ public sealed class SettingsPage : ContentPage
         _showStatsSwitch.Toggled += async (_, e) =>
         {
             _statsBody.IsVisible = e.Value;
+            if (!_suppressPickerEvents)
+                await _db.SetSettingAsync("ui.show_ai_stats", e.Value ? "1" : "0");
             if (e.Value) await RefreshAiStatsAsync();
+        };
+        _skipGreetingsSwitch.Toggled += async (_, _) =>
+        {
+            if (!_suppressPickerEvents)
+                await SaveLimitsAsync();
         };
 
         var keyRow = new Grid
@@ -345,11 +352,22 @@ public sealed class SettingsPage : ContentPage
     private async Task LoadLimitsUiAsync()
     {
         var cfg = await AiLimitsConfig.LoadAsync(_db);
-        _maxContextCharsEntry.Text = cfg.MaxContextChars.ToString();
-        _maxHistoryTurnsEntry.Text = cfg.MaxHistoryTurns.ToString();
-        _maxHistoryMsgCharsEntry.Text = cfg.MaxCharsPerHistoryMessage.ToString();
-        _maxChunksEntry.Text = cfg.MaxChunksRetrieved.ToString();
-        _skipGreetingsSwitch.IsToggled = cfg.SkipContextOnGreetings;
+        var showStats = (await _db.GetSettingAsync("ui.show_ai_stats")) == "1";
+
+        _suppressPickerEvents = true;
+        try
+        {
+            _maxContextCharsEntry.Text = cfg.MaxContextChars.ToString();
+            _maxHistoryTurnsEntry.Text = cfg.MaxHistoryTurns.ToString();
+            _maxHistoryMsgCharsEntry.Text = cfg.MaxCharsPerHistoryMessage.ToString();
+            _maxChunksEntry.Text = cfg.MaxChunksRetrieved.ToString();
+            _skipGreetingsSwitch.IsToggled = cfg.SkipContextOnGreetings;
+            _showStatsSwitch.IsToggled = showStats;
+            _statsBody.IsVisible = showStats;
+        }
+        finally { _suppressPickerEvents = false; }
+
+        if (showStats) await RefreshAiStatsAsync();
         UpdateLimitsEstimateLabel();
     }
 

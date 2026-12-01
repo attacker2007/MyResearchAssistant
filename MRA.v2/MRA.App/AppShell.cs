@@ -36,7 +36,8 @@ public sealed class AppShell : Shell
 
         if (DeviceInfo.Idiom == DeviceIdiom.Desktop)
         {
-            FlyoutBehavior = FlyoutBehavior.Locked;
+            // Collapsible sidebar so desktop users can hide/show it anytime via the top-left ☰ button
+            FlyoutBehavior = FlyoutBehavior.Flyout;
             FlyoutWidth = 196;
 
             _chatFlyout = new FlyoutItem { Route = "flyout_chat" };

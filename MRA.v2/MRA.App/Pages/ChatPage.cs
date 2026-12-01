@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Layouts;
 using MRA.App.Services;
 using MRA.App.Views;
 using MRA.Core.AI;
@@ -50,9 +51,12 @@ public sealed class ChatPage : ContentPage
     private readonly Label _emptyStateLabel = new() { FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(24) };
     private readonly Entry _promptEntry = new();
     private readonly Button _sendBtn = new() { CornerRadius = 8, Padding = new Thickness(14, 8) };
-    private readonly HorizontalStackLayout _analysisBar = new() { Spacing = 6 };
-    private readonly VerticalStackLayout _messagesStack = new() { Spacing = 8 };
+    private readonly FlexLayout _analysisBar = new() { Wrap = FlexWrap.Wrap, Direction = FlexDirection.Row, AlignItems = FlexAlignItems.Center };
+    private readonly VerticalStackLayout _messagesStack = new() { Spacing = 8, BackgroundColor = Colors.Transparent };
     private readonly ScrollView _messagesScroll;
+    private readonly HorizontalStackLayout _chatLoadingBar = new() { Spacing = 8, IsVisible = false, Padding = new Thickness(4, 2) };
+    private readonly ActivityIndicator _chatSpinner = new() { IsRunning = false, HeightRequest = 18, WidthRequest = 18 };
+    private readonly Label _chatLoadingLabel = new() { FontSize = 12, VerticalOptions = LayoutOptions.Center };
 
     private List<AiProviderProfile> _profiles = [];
     private List<ChatSession> _sessions = [];
@@ -135,7 +139,7 @@ public sealed class ChatPage : ContentPage
         _sendBtn.Clicked += async (_, _) => await SendMessageAsync();
         _promptEntry.Completed += async (_, _) => await SendMessageAsync();
 
-        // Native ScrollView with generous right scrollbar padding for smooth Windows mouse-wheel & scrollbar use
+        // Native ScrollView with Windows mouse-wheel & hit-test fix so scrolling works smoothly over every pixel
         _messagesScroll = new ScrollView
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Always,
@@ -143,9 +147,41 @@ public sealed class ChatPage : ContentPage
             Content = new VerticalStackLayout
             {
                 Spacing = 8,
+                BackgroundColor = Colors.Transparent,
                 Children = { _emptyStateLabel, _messagesStack }
             }
         };
+#if WINDOWS
+        _messagesScroll.HandlerChanged += (s, _) =>
+        {
+            if (s is ScrollView mv && mv.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ScrollViewer sv)
+            {
+                sv.VerticalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Enabled;
+                sv.VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Auto;
+                sv.IsVerticalScrollChainingEnabled = true;
+                sv.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+                sv.AddHandler(
+                    Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent,
+                    new Microsoft.UI.Xaml.Input.PointerEventHandler((sender, args) =>
+                    {
+                        if (args.Handled) return;
+                        var pt = args.GetCurrentPoint(sv);
+                        var delta = pt.Properties.MouseWheelDelta;
+                        if (delta != 0 && sv.ScrollableHeight > 0)
+                        {
+                            var next = Math.Clamp(sv.VerticalOffset - (delta * 0.65), 0, sv.ScrollableHeight);
+                            sv.ChangeView(null, next, null, true);
+                            args.Handled = true;
+                        }
+                    }),
+                    handledEventsToo: false);
+            }
+        };
+#endif
+
+        _chatLoadingLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+        _chatLoadingBar.Children.Add(_chatSpinner);
+        _chatLoadingBar.Children.Add(_chatLoadingLabel);
 
         // Compact Row 0: Chat Picker + New + More | Model Picker
         var chatRow = new Grid
@@ -157,16 +193,6 @@ public sealed class ChatPage : ContentPage
         chatRow.Add(_newChatBtn, 1, 0);
         chatRow.Add(_moreChatBtn, 2, 0);
         chatRow.Add(_modelPicker, 3, 0);
-
-        // Analysis + active plugin chips strip
-        var analysisScroll = new ScrollView
-        {
-            Orientation = ScrollOrientation.Horizontal,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            HeightRequest = 38,
-            Content = _analysisBar
-        };
-        _analysisBar.VerticalOptions = LayoutOptions.Center;
 
         var composer = new Grid
         {
@@ -185,8 +211,9 @@ public sealed class ChatPage : ContentPage
                 new RowDefinition(GridLength.Auto), // Compact Chat + Model bar
                 new RowDefinition(GridLength.Auto), // Slim activity pill
                 new RowDefinition(GridLength.Auto), // Attached docs
-                new RowDefinition(GridLength.Auto), // Analysis + active plugins
+                new RowDefinition(GridLength.Auto), // Wrapped dropdowns + active plugins (never cropped!)
                 new RowDefinition(GridLength.Star), // Spacious messages viewport
+                new RowDefinition(GridLength.Auto), // Live loading indicator bar
                 new RowDefinition(GridLength.Auto), // Natural TTS Mini Player (auto-hides when stopped)
                 new RowDefinition(GridLength.Auto)  // Composer
             ]
@@ -211,10 +238,11 @@ public sealed class ChatPage : ContentPage
         root.Add(chatRow, 0, 0);
         root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 1);
         root.Add(attachmentsScroll, 0, 2);
-        root.Add(analysisScroll, 0, 3);
+        root.Add(_analysisBar, 0, 3);
         root.Add(_messagesScroll, 0, 4);
-        root.Add(_ttsBar, 0, 5);
-        root.Add(composer, 0, 6);
+        root.Add(_chatLoadingBar, 0, 5);
+        root.Add(_ttsBar, 0, 6);
+        root.Add(composer, 0, 7);
 
         Content = root;
 
@@ -241,6 +269,16 @@ public sealed class ChatPage : ContentPage
         };
     }
 
+    private void SetChatLoading(bool active, string message = "")
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            _chatLoadingBar.IsVisible = active;
+            _chatSpinner.IsRunning = active;
+            _chatLoadingLabel.Text = message;
+        });
+    }
+
     private void ApplyLocalization()
     {
         FlowDirection = _loc.FlowDirection;
@@ -250,45 +288,100 @@ public sealed class ChatPage : ContentPage
         _emptyStateLabel.Text = _loc["Chat_EmptyState"];
 
         _analysisBar.Children.Clear();
-        AddAnalysisChip(_loc["Analysis_Summary"], BasicAnalysisKind.ExecutiveSummary);
-        AddAnalysisChip(_loc["Analysis_Findings"], BasicAnalysisKind.KeyFindings);
-        AddAnalysisChip(_loc["Analysis_Methodology"], BasicAnalysisKind.MethodologyOverview);
-        AddAnalysisChip(_loc["Analysis_Glossary"], BasicAnalysisKind.GlossaryAndTerms);
-        AddAnalysisChip(_loc["Analysis_Citations"], BasicAnalysisKind.CitationExtraction);
 
-        // Dynamically show all installed & enabled Chat-slot plugins (supports current & future plugins automatically!)
-        if (_plugins.GetEnabledCapabilities<IVisualizationPlugin>().Count > 0)
-            AddPluginToolbarChip("❖ Diagram", RunDiagramPluginAsync);
-        if (_plugins.GetEnabledCapabilities<IAnalysisPlugin>().Count > 0)
-            AddPluginToolbarChip("◈ Deep Analysis", RunDeepAnalysisPluginAsync);
-        if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
-            AddPluginToolbarChip("⊞ Multi-AI", RunMultiAiPluginAsync);
+        // 1. Unified Analyze Dropdown (Built-in + any enabled Deep Analysis plugin — replaces 5+ buttons & popups!)
+        var analyzeItems = new List<(string Label, Func<Task> Run)>
+        {
+            (_loc["Analysis_Summary"], () => RunBasicAnalysisAsync(BasicAnalysisKind.ExecutiveSummary, _loc["Analysis_Summary"])),
+            (_loc["Analysis_Findings"], () => RunBasicAnalysisAsync(BasicAnalysisKind.KeyFindings, _loc["Analysis_Findings"])),
+            (_loc["Analysis_Methodology"], () => RunBasicAnalysisAsync(BasicAnalysisKind.MethodologyOverview, _loc["Analysis_Methodology"])),
+            (_loc["Analysis_Glossary"], () => RunBasicAnalysisAsync(BasicAnalysisKind.GlossaryAndTerms, _loc["Analysis_Glossary"])),
+            (_loc["Analysis_Citations"], () => RunBasicAnalysisAsync(BasicAnalysisKind.CitationExtraction, _loc["Analysis_Citations"]))
+        };
+        foreach (var deepPlugin in _plugins.GetEnabledCapabilities<IAnalysisPlugin>())
+        {
+            var dp = deepPlugin;
+            foreach (var act in dp.Actions)
+            {
+                var captured = act;
+                analyzeItems.Add(($"◈ {captured.FallbackTitle}", () => RunDeepAnalysisActionAsync(dp, captured)));
+            }
+        }
+        AddDropdownAction("Analyze ▾", analyzeItems);
+
+        // 2. Diagram Dropdown (only when Mind Maps plugin is enabled — no popup!)
+        var viz = _plugins.GetEnabledCapabilities<IVisualizationPlugin>().FirstOrDefault();
+        if (viz is not null)
+        {
+            var diagItems = viz.DiagramTypes
+                .Select(d => (d.FallbackTitle, (Func<Task>)(() => RunDiagramActionAsync(viz, d))))
+                .ToList();
+            AddDropdownAction("❖ Diagram ▾", diagItems);
+        }
+
+        // 3. Chat-only Research Tool Dropdowns (strictly excludes PDF/Web/RefManager plugins which live in Plugins/Documents!)
         foreach (var toolPlugin in _plugins.GetEnabledCapabilities<IResearchToolPlugin>()
-                     .Where(p => p.Manifest.PrimarySlot == PluginIntegrationSlot.ChatToolbar))
+                     .Where(p => p.Manifest.PrimarySlot == PluginIntegrationSlot.ChatToolbar
+                                 && p.Manifest.Id is not ("mra.plugin.pdfreader" or "mra.plugin.refmanagers" or "mra.plugin.webviewer")))
         {
             var captured = toolPlugin;
             var shortName = captured.Manifest.Id == "mra.plugin.researchtools" ? "Tools" : captured.Manifest.FallbackName;
-            AddPluginToolbarChip($"{captured.Manifest.IconGlyph} {shortName}", () => RunChatToolPluginAsync(captured));
+            var toolItems = captured.Tools
+                .Select(t => (t.FallbackTitle, (Func<Task>)(() => RunChatToolActionAsync(captured, t))))
+                .ToList();
+            AddDropdownAction($"{captured.Manifest.IconGlyph} {shortName} ▾", toolItems);
         }
+
+        // 4. Multi-AI Arena shortcut (opens dedicated Multi-AI sub-tab in Plugins!)
+        if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
+            AddPluginToolbarChip("⊞ Multi-AI Arena →", OpenMultiAiArenaTabAsync);
     }
 
-    private void AddAnalysisChip(string label, BasicAnalysisKind kind)
+    private void AddDropdownAction(string headerLabel, List<(string Label, Func<Task> Run)> actions)
     {
-        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 14 };
-        btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-        btn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        btn.Clicked += async (_, _) => await RunBasicAnalysisAsync(kind, label);
-        _analysisBar.Children.Add(btn);
+        var items = new List<string> { headerLabel };
+        items.AddRange(actions.Select(a => a.Label));
+
+        var picker = new Picker
+        {
+            ItemsSource = items,
+            SelectedIndex = 0,
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 6, 4),
+            VerticalOptions = LayoutOptions.Center
+        };
+        bool resetting = false;
+        picker.SelectedIndexChanged += async (_, _) =>
+        {
+            if (resetting || picker.SelectedIndex <= 0) return;
+            var idx = picker.SelectedIndex - 1;
+            resetting = true;
+            picker.SelectedIndex = 0;
+            resetting = false;
+            if (idx >= 0 && idx < actions.Count)
+                await actions[idx].Run();
+        };
+        _analysisBar.Children.Add(picker);
     }
 
     private void AddPluginToolbarChip(string label, Func<Task> handler)
     {
-        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 4), CornerRadius = 14, BorderWidth = 1 };
+        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 4), CornerRadius = 14, BorderWidth = 1, Margin = new Thickness(0, 0, 6, 4) };
         btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceColor");
         btn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
         btn.SetDynamicResource(Button.BorderColorProperty, "AccentColor");
         btn.Clicked += async (_, _) => await handler();
         _analysisBar.Children.Add(btn);
+    }
+
+    private async Task OpenMultiAiArenaTabAsync()
+    {
+        if (Shell.Current is not null)
+        {
+            await Shell.Current.GoToAsync("//plugins");
+            if (Shell.Current.CurrentPage is PluginsPage pp)
+                pp.SelectSubTab("multiai");
+        }
     }
 
     private async Task RefreshStateAsync()
@@ -483,6 +576,7 @@ public sealed class ChatPage : ContentPage
         _isBusy = true;
         _sendBtn.IsEnabled = false;
         _promptEntry.Text = string.Empty;
+        SetChatLoading(true, $"Thinking with {profile!.Model}...");
 
         // Auto-title brand new chats from the first user prompt (ChatGPT-style)
         if (_messages.Count == 0 && (_state.ActiveSession.Title.StartsWith("New Chat") || _state.ActiveSession.Title.StartsWith("Chat ")))
@@ -575,6 +669,7 @@ public sealed class ChatPage : ContentPage
         {
             _isBusy = false;
             _sendBtn.IsEnabled = true;
+            SetChatLoading(false);
         }
     }
 
@@ -595,6 +690,7 @@ public sealed class ChatPage : ContentPage
         }
 
         _isBusy = true;
+        SetChatLoading(true, $"Running {label}...");
         try
         {
             var result = await _bg.EnqueueAsync(
@@ -616,7 +712,11 @@ public sealed class ChatPage : ContentPage
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, profile), _loc["Common_Close"]);
         }
-        finally { _isBusy = false; }
+        finally
+        {
+            _isBusy = false;
+            SetChatLoading(false);
+        }
     }
 
     private async Task<List<PluginDocumentInput>> GetAttachedOrChatContextDocsAsync()
@@ -634,23 +734,17 @@ public sealed class ChatPage : ContentPage
         return list;
     }
 
-    private async Task RunDiagramPluginAsync()
+    private async Task RunDiagramActionAsync(IVisualizationPlugin viz, PluginActionDescriptor diag)
     {
-        var viz = _plugins.GetEnabledCapabilities<IVisualizationPlugin>().FirstOrDefault();
-        if (viz is null) return;
-        var choice = await DisplayActionSheetAsync("Generate Visual Diagram", _loc["Common_Close"], null,
-            viz.DiagramTypes.Select(d => d.FallbackTitle).ToArray());
-        var diag = viz.DiagramTypes.FirstOrDefault(d => d.FallbackTitle == choice);
-        if (diag is null) return;
-
         var inputs = await GetAttachedOrChatContextDocsAsync();
-        string? topic = null;
-        if (inputs.Count == 0)
+        string? topic = _promptEntry.Text?.Trim();
+        if (inputs.Count == 0 && string.IsNullOrWhiteSpace(topic))
         {
             topic = await DisplayPromptAsync(diag.FallbackTitle, "No docs or chat messages yet — enter a topic:");
-            if (string.IsNullOrWhiteSpace(topic)) return; // Respect Cancel!
+            if (string.IsNullOrWhiteSpace(topic)) return;
         }
 
+        SetChatLoading(true, $"Generating {diag.FallbackTitle}...");
         try
         {
             var res = await _bg.EnqueueAsync(diag.FallbackTitle, "Plugin",
@@ -664,23 +758,18 @@ public sealed class ChatPage : ContentPage
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
+        finally { SetChatLoading(false); }
     }
 
-    private async Task RunDeepAnalysisPluginAsync()
+    private async Task RunDeepAnalysisActionAsync(IAnalysisPlugin analysis, PluginActionDescriptor action)
     {
-        var analysis = _plugins.GetEnabledCapabilities<IAnalysisPlugin>().FirstOrDefault();
-        if (analysis is null) return;
-        var choice = await DisplayActionSheetAsync("Deeper Analysis", _loc["Common_Close"], null,
-            analysis.Actions.Select(a => a.FallbackTitle).ToArray());
-        var action = analysis.Actions.FirstOrDefault(a => a.FallbackTitle == choice);
-        if (action is null) return;
-
         var inputs = await GetAttachedOrChatContextDocsAsync();
         if (inputs.Count == 0)
         {
             await DisplayAlertAsync("Deeper Analysis", "Attach a document or start a chat first.", _loc["Common_Close"]);
             return;
         }
+        SetChatLoading(true, $"Running {action.FallbackTitle}...");
         try
         {
             var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
@@ -693,37 +782,7 @@ public sealed class ChatPage : ContentPage
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
-    }
-
-    private async Task RunMultiAiPluginAsync()
-    {
-        var multi = _plugins.GetEnabledCapabilities<IMultiAiPlugin>().FirstOrDefault();
-        if (multi is null) return;
-        var prompt = _promptEntry.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(prompt))
-            prompt = _messages.LastOrDefault(m => m.Message.Role == "user")?.Message.Content;
-        if (string.IsNullOrWhiteSpace(prompt))
-            prompt = await DisplayPromptAsync("Multi-AI Arena", "Enter prompt to query your configured models in parallel:");
-        if (string.IsNullOrWhiteSpace(prompt)) return; // Respect Cancel!
-
-        var profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
-        var targets = profiles.Take(3).Select(p => (p.Id, $"{p.Name} ({p.Model})")).ToList();
-        try
-        {
-            var res = await _bg.EnqueueAsync("Multi-AI Arena", "Plugin",
-                (_, ct) => multi.QueryMultipleAsync(prompt, "Be concise and cite evidence.", targets, true, ct: ct));
-            var body = string.Join("\n\n---\n\n", res.Responses.Select(r => $"### {r.DisplayName} ({r.Duration.TotalSeconds:F1}s)\n{(r.Success ? r.Content : r.ErrorMessage)}"));
-            if (!string.IsNullOrWhiteSpace(res.SynthesizedAnswer))
-                body = $"## Consensus Synthesis\n{res.SynthesizedAnswer}\n\n---\n\n{body}";
-
-            var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "assistant · Multi-AI", Content = body };
-            AppendMessageCard(ToRow(msg));
-            await _db.AddChatMessageAsync(msg);
-        }
-        catch (Exception ex)
-        {
-            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
-        }
+        finally { SetChatLoading(false); }
     }
 
     private async Task PickTtsVoiceAsync()
@@ -742,21 +801,17 @@ public sealed class ChatPage : ContentPage
         if (idx >= 0) _tts.SelectVoice(top[idx]);
     }
 
-    private async Task RunChatToolPluginAsync(IResearchToolPlugin tool)
+    private async Task RunChatToolActionAsync(IResearchToolPlugin tool, PluginActionDescriptor selected)
     {
-        var choice = await DisplayActionSheetAsync(tool.Manifest.FallbackName, _loc["Common_Close"], null,
-            tool.Tools.Select(t => t.FallbackTitle).ToArray());
-        var selected = tool.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
-        if (selected is null) return;
-
         var inputs = await GetAttachedOrChatContextDocsAsync();
-        string? extra = null;
-        if (inputs.Count == 0)
+        string? extra = _promptEntry.Text?.Trim();
+        if (inputs.Count == 0 && string.IsNullOrWhiteSpace(extra))
         {
             extra = await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
-            if (string.IsNullOrWhiteSpace(extra)) return; // Respect Cancel!
+            if (string.IsNullOrWhiteSpace(extra)) return;
         }
 
+        SetChatLoading(true, $"Running {selected.FallbackTitle}...");
         try
         {
             var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
@@ -771,6 +826,7 @@ public sealed class ChatPage : ContentPage
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
+        finally { SetChatLoading(false); }
     }
 
     private async Task ExportChatToObsidianMarkdownAsync()

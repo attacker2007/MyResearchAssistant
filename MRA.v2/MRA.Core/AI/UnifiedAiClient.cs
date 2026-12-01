@@ -135,86 +135,181 @@ public sealed class UnifiedAiClient : IAiClient
             ? baseUrl
             : baseUrl + "/chat/completions";
 
-        var msgPayload = new List<object>();
-        if (!string.IsNullOrWhiteSpace(systemPrompt))
-            msgPayload.Add(new { role = "system", content = systemPrompt });
-        foreach (var (role, content) in messages)
-            msgPayload.Add(new { role, content });
+        var isOpenRouter = profile.Kind == AiProviderKind.OpenRouter ||
+                           baseUrl.Contains("openrouter.ai", StringComparison.OrdinalIgnoreCase);
+        var isFreeRouter = isOpenRouter &&
+                           (profile.Model.Equals("openrouter/free", StringComparison.OrdinalIgnoreCase) ||
+                            profile.Model.EndsWith(":free", StringComparison.OrdinalIgnoreCase));
 
-        var payload = new
+        // OpenRouter free models (e.g., Gemma) often reject "system" role; fold systemPrompt into first user message for reliability
+        var foldSystemIntoUser = isFreeRouter ||
+                                 profile.Model.Contains("gemma", StringComparison.OrdinalIgnoreCase);
+
+        int maxAttempts = isFreeRouter ? 3 : 1;
+        Exception? lastError = null;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            model = profile.Model,
-            messages = msgPayload,
-            temperature = profile.Temperature,
-            max_tokens = profile.MaxTokens,
-            stream = true
-        };
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
-        {
-            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-        };
-
-        if (!string.IsNullOrWhiteSpace(profile.ApiKey))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", profile.ApiKey.Trim());
-
-        if (profile.Kind == AiProviderKind.OpenRouter)
-        {
-            req.Headers.TryAddWithoutValidation("HTTP-Referer", "https://github.com/myresearchassistant");
-            req.Headers.TryAddWithoutValidation("X-Title", "MyResearchAssistant");
-        }
-
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var err = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"{profile.Name} error ({(int)resp.StatusCode}): {err}");
-        }
-
-        var contentType = resp.Content.Headers.ContentType?.MediaType ?? "";
-        if (contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
-        {
-            var body = await resp.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0 &&
-                choices[0].TryGetProperty("message", out var m) && m.TryGetProperty("content", out var c))
+            var msgPayload = BuildOpenAiMessages(messages, systemPrompt, foldSystemIntoUser);
+            var payload = new Dictionary<string, object>
             {
-                var text = c.GetString();
-                if (!string.IsNullOrEmpty(text)) yield return text;
+                ["model"] = profile.Model.Trim(),
+                ["messages"] = msgPayload,
+                ["temperature"] = profile.Temperature,
+                ["max_tokens"] = Math.Max(16, profile.MaxTokens),
+                ["stream"] = true
+            };
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+
+            if (!string.IsNullOrWhiteSpace(profile.ApiKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", profile.ApiKey.Trim());
+
+            if (isOpenRouter)
+            {
+                req.Headers.TryAddWithoutValidation("HTTP-Referer", "https://github.com/attacker2007/MyResearchAssistant");
+                req.Headers.TryAddWithoutValidation("X-Title", "MyResearchAssistant");
             }
-            yield break;
-        }
 
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-        using var reader = new StreamReader(stream);
-        while (!ct.IsCancellationRequested && await reader.ReadLineAsync(ct) is { } line)
-        {
-            if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
-                continue;
-
-            var data = line["data:".Length..].Trim();
-            if (data == "[DONE]") yield break;
-
-            string? deltaText = null;
-            try
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode)
             {
-                using var doc = JsonDocument.Parse(data);
-                if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
+                var err = await resp.Content.ReadAsStringAsync(ct);
+                var code = (int)resp.StatusCode;
+
+                // Retry automatically if a model rejects system role or openrouter/free hits a busy backend
+                if (!foldSystemIntoUser && code == 400 &&
+                    (err.Contains("Developer instruction", StringComparison.OrdinalIgnoreCase) ||
+                     err.Contains("system", StringComparison.OrdinalIgnoreCase)))
                 {
-                    var choice = choices[0];
-                    if (choice.TryGetProperty("delta", out var delta) &&
-                        delta.TryGetProperty("content", out var content) &&
-                        content.ValueKind == JsonValueKind.String)
+                    foldSystemIntoUser = true;
+                    maxAttempts = Math.Max(maxAttempts, attempt + 1);
+                    continue;
+                }
+
+                lastError = new InvalidOperationException($"{profile.Name} error ({code}): {err}");
+                if (attempt < maxAttempts && code is 400 or 404 or 429 or 500 or 502 or 503)
+                {
+                    await Task.Delay(500 * attempt, ct);
+                    continue;
+                }
+                throw lastError;
+            }
+
+            var yieldedAny = false;
+            var reasoningFallback = new StringBuilder();
+            var contentType = resp.Content.Headers.ContentType?.MediaType ?? "";
+            if (contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                var body = await resp.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0 &&
+                    choices[0].TryGetProperty("message", out var m))
+                {
+                    if (m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
                     {
-                        deltaText = content.GetString();
+                        var text = c.GetString();
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            yieldedAny = true;
+                            yield return text;
+                        }
+                    }
+                    if (!yieldedAny && m.TryGetProperty("reasoning", out var r) && r.ValueKind == JsonValueKind.String)
+                    {
+                        var rText = r.GetString();
+                        if (!string.IsNullOrEmpty(rText))
+                        {
+                            yieldedAny = true;
+                            yield return rText;
+                        }
                     }
                 }
+                if (yieldedAny || attempt >= maxAttempts) yield break;
+                await Task.Delay(400, ct);
+                continue;
             }
-            catch { /* ignore keepalive or partial SSE events */ }
 
-            if (!string.IsNullOrEmpty(deltaText))
-                yield return deltaText;
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream);
+            while (!ct.IsCancellationRequested && await reader.ReadLineAsync(ct) is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
+                    continue;
+
+                var data = line["data:".Length..].Trim();
+                if (data == "[DONE]") break;
+
+                string? deltaText = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(data);
+                    if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
+                    {
+                        var choice = choices[0];
+                        if (choice.TryGetProperty("delta", out var delta))
+                        {
+                            if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+                                deltaText = content.GetString();
+                            else if (delta.TryGetProperty("reasoning", out var r1) && r1.ValueKind == JsonValueKind.String)
+                                reasoningFallback.Append(r1.GetString());
+                            else if (delta.TryGetProperty("reasoning_content", out var r2) && r2.ValueKind == JsonValueKind.String)
+                                reasoningFallback.Append(r2.GetString());
+                        }
+                    }
+                }
+                catch { /* ignore keepalive or partial SSE events */ }
+
+                if (!string.IsNullOrEmpty(deltaText))
+                {
+                    yieldedAny = true;
+                    yield return deltaText;
+                }
+            }
+
+            if (!yieldedAny && reasoningFallback.Length > 0)
+            {
+                yieldedAny = true;
+                yield return reasoningFallback.ToString();
+            }
+
+            if (yieldedAny || attempt >= maxAttempts) yield break;
+            await Task.Delay(500 * attempt, ct);
         }
+
+        if (lastError is not null) throw lastError;
+    }
+
+    private static List<object> BuildOpenAiMessages(
+        IReadOnlyList<(string Role, string Content)> messages,
+        string? systemPrompt,
+        bool foldSystemIntoUser)
+    {
+        var msgPayload = new List<object>();
+        if (!string.IsNullOrWhiteSpace(systemPrompt) && !foldSystemIntoUser)
+            msgPayload.Add(new { role = "system", content = systemPrompt });
+
+        bool folded = false;
+        foreach (var (role, content) in messages)
+        {
+            if (foldSystemIntoUser && !folded && !string.IsNullOrWhiteSpace(systemPrompt) && role == "user")
+            {
+                msgPayload.Add(new { role = "user", content = $"[Instructions]\n{systemPrompt}\n\n[Request]\n{content}" });
+                folded = true;
+            }
+            else
+            {
+                msgPayload.Add(new { role, content });
+            }
+        }
+
+        if (foldSystemIntoUser && !folded && !string.IsNullOrWhiteSpace(systemPrompt))
+            msgPayload.Add(new { role = "user", content = systemPrompt });
+
+        return msgPayload;
     }
 
     private async Task<string> CompleteAnthropicAsync(
@@ -280,7 +375,7 @@ public sealed class UnifiedAiClient : IAiClient
                 Model = profile.Model,
                 ApiKey = profile.ApiKey,
                 Temperature = 0.0,
-                MaxTokens = 8
+                MaxTokens = 64
             };
 
             var reply = await CompleteAsync(probeProfile, [("user", "Reply with OK.")], "Respond with OK only.", ct);

@@ -236,7 +236,7 @@ public static class MarkdownLatexFormatter
             }
         }
 
-        return new ScrollView
+        var tableScroll = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Default,
@@ -247,5 +247,18 @@ public static class MarkdownLatexFormatter
                 Content = grid
             }
         };
+#if WINDOWS
+        // Prevent horizontal table ScrollView from eating vertical mouse-wheel events inside Chat!
+        tableScroll.HandlerChanged += (s, _) =>
+        {
+            if (s is ScrollView mv && mv.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ScrollViewer sv)
+            {
+                sv.VerticalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+                sv.VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled;
+                sv.IsVerticalScrollChainingEnabled = true;
+            }
+        };
+#endif
+        return tableScroll;
     }
 }

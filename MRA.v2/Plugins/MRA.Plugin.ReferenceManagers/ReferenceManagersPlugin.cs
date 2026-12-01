@@ -94,30 +94,50 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
         if (_context is not null)
             await _context.SetSettingAsync(Manifest.Id, "zotero_web_creds", raw, ct);
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.zotero.org/users/{Uri.EscapeDataString(userId)}/items/top?limit=30");
-        req.Headers.TryAddWithoutValidation("Zotero-API-Key", apiKey);
-        req.Headers.TryAddWithoutValidation("Zotero-API-Version", "3");
+        var allItems = new List<ReferenceItem>();
+        for (int start = 0; start < 200; start += 100)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.zotero.org/users/{Uri.EscapeDataString(userId)}/items/top?limit=100&start={start}");
+            req.Headers.TryAddWithoutValidation("Zotero-API-Key", apiKey);
+            req.Headers.TryAddWithoutValidation("Zotero-API-Version", "3");
 
-        using var resp = await Http.SendAsync(req, ct);
-        if (!resp.IsSuccessStatusCode)
-            return new PluginExecutionResult(false, "Zotero Web API", "",
-                $"Zotero API returned HTTP {(int)resp.StatusCode}. Verify your User ID and API Key permissions.");
+            using var resp = await Http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                if (start == 0)
+                    return new PluginExecutionResult(false, "Zotero Web API", "",
+                        $"Zotero API returned HTTP {(int)resp.StatusCode}. Verify your User ID and API Key permissions.");
+                break;
+            }
 
-        var items = ParseZoteroJson(await resp.Content.ReadAsStringAsync(ct), "Zotero Web");
-        return new PluginExecutionResult(true, $"Zotero Library ({items.Count} items)", FormatItemsMarkdown("Zotero Web Library", items));
+            var batch = ParseZoteroJson(await resp.Content.ReadAsStringAsync(ct), "Zotero Web");
+            allItems.AddRange(batch);
+            if (batch.Count < 100) break;
+        }
+
+        return BuildImportResult("Zotero Web Library", "Zotero Library", allItems);
     }
 
     private async Task<PluginExecutionResult> FetchZoteroLocalAsync(CancellationToken ct)
     {
         try
         {
-            using var resp = await Http.GetAsync("http://localhost:23119/api/users/0/items/top?limit=30", ct);
-            if (!resp.IsSuccessStatusCode)
-                return new PluginExecutionResult(false, "Local Zotero", "",
-                    $"Local Zotero API returned HTTP {(int)resp.StatusCode}. Make sure 'Allow other applications on this computer to communicate with Zotero' is enabled in Zotero Settings → Advanced.");
-
-            var items = ParseZoteroJson(await resp.Content.ReadAsStringAsync(ct), "Zotero Local");
-            return new PluginExecutionResult(true, $"Local Zotero ({items.Count} items)", FormatItemsMarkdown("Local Zotero Desktop", items));
+            var allItems = new List<ReferenceItem>();
+            for (int start = 0; start < 200; start += 100)
+            {
+                using var resp = await Http.GetAsync($"http://localhost:23119/api/users/0/items/top?limit=100&start={start}", ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    if (start == 0)
+                        return new PluginExecutionResult(false, "Local Zotero", "",
+                            $"Local Zotero API returned HTTP {(int)resp.StatusCode}. Enable Zotero Settings → Advanced → 'Allow other applications on this computer to communicate with Zotero'.");
+                    break;
+                }
+                var batch = ParseZoteroJson(await resp.Content.ReadAsStringAsync(ct), "Zotero Local");
+                allItems.AddRange(batch);
+                if (batch.Count < 100) break;
+            }
+            return BuildImportResult("Local Zotero Desktop", "Zotero Local", allItems);
         }
         catch (HttpRequestException)
         {
@@ -176,7 +196,7 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
             }
         }
 
-        return new PluginExecutionResult(true, $"Mendeley Library ({items.Count} items)", FormatItemsMarkdown("Mendeley Library", items));
+        return BuildImportResult("Mendeley Library", "Mendeley Library", items);
     }
 
     public static async Task<PluginExecutionResult> ParseBibOrRisAsync(string? input, CancellationToken ct = default)
@@ -195,7 +215,17 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
         if (items.Count == 0)
             return new PluginExecutionResult(false, "BibTeX / RIS Import", "", "No valid BibTeX (@article/@inproceedings/...) or RIS (TY  - ...) entries were found.");
 
-        return new PluginExecutionResult(true, $"Imported References ({items.Count})", FormatItemsMarkdown("Imported Reference Library", items));
+        return BuildImportResult("Imported Reference Library", "Imported References", items);
+    }
+
+    private static PluginExecutionResult BuildImportResult(string heading, string folderName, List<ReferenceItem> items)
+    {
+        var meta = new Dictionary<string, string>
+        {
+            ["folder_name"] = folderName,
+            ["imported_items_json"] = JsonSerializer.Serialize(items)
+        };
+        return new PluginExecutionResult(true, $"{heading} ({items.Count})", FormatItemsMarkdown(heading, items), Metadata: meta);
     }
 
     public static List<ReferenceItem> ParseBibTeX(string bib)

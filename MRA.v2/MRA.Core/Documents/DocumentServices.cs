@@ -200,9 +200,9 @@ public sealed class OfflineFolderService
 }
 
 /// <summary>
-/// Builds clean AI prompt context for any number of attached documents.
-/// Uses full text for small collections and automatically switches to SQLite FTS5
-/// snippet retrieval when attaching many large documents.
+/// Token-optimized AI context builder for any number of attached documents.
+/// Compresses whitespace and uses SQLite FTS5 BM25 snippet retrieval so prompts
+/// consume minimal API credits while staying grounded in the most relevant passages.
 /// </summary>
 public sealed class DocumentContextBuilder
 {
@@ -213,7 +213,7 @@ public sealed class DocumentContextBuilder
     public async Task<string> BuildContextAsync(
         IReadOnlyList<string> attachedDocumentIds,
         string userQuery,
-        int maxTotalChars = 24000,
+        int maxTotalChars = 8000,
         CancellationToken ct = default)
     {
         if (attachedDocumentIds.Count == 0) return string.Empty;
@@ -223,39 +223,45 @@ public sealed class DocumentContextBuilder
 
         var totalLen = docs.Sum(d => d.FullText.Length);
         var sb = new StringBuilder();
-        sb.AppendLine($"Attached Research Documents ({docs.Count}):");
+        sb.AppendLine($"Sources ({docs.Count}):");
 
         if (totalLen <= maxTotalChars)
         {
             for (int i = 0; i < docs.Count; i++)
             {
                 var d = docs[i];
-                sb.AppendLine($"\n--- [{i + 1}] {d.Title} ({d.Authors}, {d.Year?.ToString() ?? "n.d."}) ---");
-                sb.AppendLine(string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText);
+                var body = CompactWhitespace(string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText);
+                sb.AppendLine($"[{i + 1}] {d.Title} ({d.Year?.ToString() ?? "n.d."}): {body}");
             }
             return sb.ToString();
         }
 
-        // Large multi-document collection: combine FTS5 ranked snippets + per-document excerpts
-        var ftsHits = await _db.SearchDocumentsFtsAsync(userQuery, attachedDocumentIds, limit: 16, ct);
+        // Token-saving retrieval: use FTS5 BM25 snippets first, then compact lead excerpts within strict budget
+        var ftsHits = await _db.SearchDocumentsFtsAsync(userQuery, attachedDocumentIds, limit: 12, ct);
         var snippetByDoc = ftsHits.GroupBy(h => h.DocumentId)
-            .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(x => x.Snippet)));
+            .ToDictionary(g => g.Key, g => CompactWhitespace(string.Join(" | ", g.Select(x => x.Snippet))));
 
-        var perDocBudget = Math.Max(600, maxTotalChars / docs.Count);
+        var perDocBudget = Math.Max(350, maxTotalChars / docs.Count);
         for (int i = 0; i < docs.Count; i++)
         {
             var d = docs[i];
-            sb.AppendLine($"\n--- [{i + 1}] {d.Title} ({d.Authors}, {d.Year?.ToString() ?? "n.d."}) ---");
+            sb.Append($"[{i + 1}] {d.Title} ({d.Year?.ToString() ?? "n.d."}): ");
             if (snippetByDoc.TryGetValue(d.Id, out var snippet) && !string.IsNullOrWhiteSpace(snippet))
             {
-                sb.AppendLine("Relevant Excerpts:");
-                sb.AppendLine(snippet);
+                var takeSnip = Math.Min(snippet.Length, perDocBudget);
+                sb.AppendLine(snippet[..takeSnip]);
             }
-            var body = string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText;
-            var take = Math.Min(body.Length, perDocBudget);
-            sb.AppendLine(body[..take]);
+            else
+            {
+                var body = CompactWhitespace(string.IsNullOrWhiteSpace(d.Abstract) ? d.FullText : d.Abstract);
+                var take = Math.Min(body.Length, perDocBudget);
+                sb.AppendLine(body[..take]);
+            }
         }
 
         return sb.ToString();
     }
+
+    private static string CompactWhitespace(string text) =>
+        string.IsNullOrWhiteSpace(text) ? "" : Regex.Replace(text, @"\s+", " ").Trim();
 }

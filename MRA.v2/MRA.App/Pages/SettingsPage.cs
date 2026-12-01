@@ -48,8 +48,12 @@ public sealed class SettingsPage : ContentPage
 
     private List<ThemePalette> _availableThemes = [];
     private AiProviderKind _selectedKind = AiProviderKind.Ollama;
+    private string? _editingProfileId;
     private AppUpdateInfo? _latestUpdate;
     private bool _suppressPickerEvents;
+    private readonly Label _formModeLabel = new() { Text = "Add New AI Connector", FontSize = 13, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button _cancelEditBtn = new() { Text = "Cancel Edit", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6, IsVisible = false };
+    private readonly Button _toggleKeyBtn = new() { Text = "Show", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
 
     public SettingsPage(
         MraDatabase db,
@@ -90,6 +94,16 @@ public sealed class SettingsPage : ContentPage
 
         _saveProviderBtn.Clicked += async (_, _) => await SaveProviderAsync();
         _testProviderBtn.Clicked += async (_, _) => await TestProviderAsync();
+        _cancelEditBtn.Clicked += (_, _) => CancelEdit();
+        _cancelEditBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _cancelEditBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+        _toggleKeyBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _toggleKeyBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _toggleKeyBtn.Clicked += (_, _) =>
+        {
+            _apiKeyEntry.IsPassword = !_apiKeyEntry.IsPassword;
+            _toggleKeyBtn.Text = _apiKeyEntry.IsPassword ? "Show" : "Hide";
+        };
 
         _themePicker.SelectedIndexChanged += async (_, _) =>
         {
@@ -118,6 +132,14 @@ public sealed class SettingsPage : ContentPage
         _checkUpdateBtn.Clicked += async (_, _) => await CheckForUpdatesAsync();
         _installUpdateBtn.Clicked += async (_, _) => await DownloadAndInstallUpdateAsync();
 
+        var keyRow = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 6
+        };
+        keyRow.Add(_apiKeyEntry, 0, 0);
+        keyRow.Add(_toggleKeyBtn, 1, 0);
+
         var providersCard = MakeSectionCard(new VerticalStackLayout
         {
             Spacing = 8,
@@ -125,12 +147,12 @@ public sealed class SettingsPage : ContentPage
             {
                 _providersHeader,
                 _savedProfilesList,
-                new Label { Text = "Add / Configure Provider", FontSize = 13, FontAttributes = FontAttributes.Bold, Margin = new Thickness(0, 8, 0, 0) },
+                new HorizontalStackLayout { Spacing = 8, Children = { _formModeLabel, _cancelEditBtn } },
                 _presetPicker,
                 _nameEntry,
                 _urlEntry,
                 _modelEntry,
-                _apiKeyEntry,
+                keyRow,
                 new HorizontalStackLayout { Spacing = 8, Children = { _saveProviderBtn, _testProviderBtn } },
                 _testStatusLabel
             }
@@ -250,6 +272,11 @@ public sealed class SettingsPage : ContentPage
 
             var lbl = new Label { Text = $"{(p.IsDefault ? "★ " : "")}{p.Name} · {p.Model}\n{p.BaseUrl}", FontSize = 12, VerticalOptions = LayoutOptions.Center };
 
+            var editBtn = new Button { Text = "Edit", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+            editBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceColor");
+            editBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+            editBtn.Clicked += (_, _) => BeginEditProfile(p);
+
             var setDefBtn = new Button { Text = _loc["Settings_SetDefault"], FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
             setDefBtn.Clicked += async (_, _) =>
             {
@@ -268,6 +295,7 @@ public sealed class SettingsPage : ContentPage
                 var confirm = await DisplayAlertAsync("Remove AI Connector", $"Delete '{p.Name} ({p.Model})'?", "Delete", "Cancel");
                 if (!confirm) return;
                 await _db.DeleteProviderProfileAsync(p.Id);
+                if (_editingProfileId == p.Id) CancelEdit();
                 if (_state.ActiveProfile?.Id == p.Id)
                 {
                     var remaining = await _db.GetProviderProfilesAsync();
@@ -279,19 +307,45 @@ public sealed class SettingsPage : ContentPage
 
             var row = new Grid
             {
-                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
                 ColumnSpacing = 6
             };
             row.Add(lbl, 0, 0);
-            row.Add(setDefBtn, 1, 0);
-            row.Add(delBtn, 2, 0);
+            row.Add(editBtn, 1, 0);
+            row.Add(setDefBtn, 2, 0);
+            row.Add(delBtn, 3, 0);
             card.Content = row;
             _savedProfilesList.Children.Add(card);
         }
     }
 
+    private void BeginEditProfile(AiProviderProfile p)
+    {
+        _editingProfileId = p.Id;
+        _selectedKind = p.Kind;
+        var kinds = Enum.GetValues<AiProviderKind>();
+        var idx = Array.IndexOf(kinds, p.Kind);
+        if (idx >= 0) _presetPicker.SelectedIndex = idx;
+        _nameEntry.Text = p.Name;
+        _urlEntry.Text = p.BaseUrl;
+        _modelEntry.Text = p.Model;
+        _apiKeyEntry.Text = p.ApiKey;
+        _formModeLabel.Text = $"Editing: {p.Name}";
+        _cancelEditBtn.IsVisible = true;
+        _testStatusLabel.Text = "Edit fields or API key above, then click Save.";
+    }
+
+    private void CancelEdit()
+    {
+        _editingProfileId = null;
+        _formModeLabel.Text = "Add New AI Connector";
+        _cancelEditBtn.IsVisible = false;
+        _apiKeyEntry.Text = string.Empty;
+    }
+
     private AiProviderProfile BuildDraftProfile() => new()
     {
+        Id = _editingProfileId ?? Guid.NewGuid().ToString("N"),
         Name = string.IsNullOrWhiteSpace(_nameEntry.Text) ? _selectedKind.ToString() : _nameEntry.Text.Trim(),
         Kind = _selectedKind,
         BaseUrl = _urlEntry.Text?.Trim() ?? "",
@@ -303,10 +357,12 @@ public sealed class SettingsPage : ContentPage
     private async Task SaveProviderAsync()
     {
         var profile = BuildDraftProfile();
+        var wasEditing = _editingProfileId is not null;
         await _db.UpsertProviderProfileAsync(profile);
         _state.ActiveProfile = profile;
         _state.Notify();
-        _testStatusLabel.Text = $"✓ Saved '{profile.Name}'.";
+        CancelEdit();
+        _testStatusLabel.Text = wasEditing ? $"✓ Updated '{profile.Name}'." : $"✓ Saved '{profile.Name}'.";
         await RefreshSavedProfilesAsync();
     }
 

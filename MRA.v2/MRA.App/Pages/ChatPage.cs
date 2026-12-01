@@ -15,6 +15,15 @@ using MRA.PluginAbstractions;
 
 namespace MRA.App.Pages;
 
+public sealed class FormattedChatMessageRow
+{
+    public required ChatMessage Message { get; init; }
+    public string RoleLabel => string.IsNullOrWhiteSpace(Message.ModelLabel)
+        ? Message.Role.ToUpperInvariant()
+        : $"{Message.Role.ToUpperInvariant()} · {Message.ModelLabel}";
+    public FormattedString FormattedContent { get; init; } = new();
+}
+
 public sealed class ChatPage : ContentPage
 {
     private readonly MraDatabase _db;
@@ -27,18 +36,24 @@ public sealed class ChatPage : ContentPage
     private readonly AppStateService _state;
     private readonly LocalizationService _loc;
 
-    private readonly ObservableCollection<ChatMessage> _messages = [];
-    private readonly Picker _modelPicker = new();
+    private readonly ObservableCollection<FormattedChatMessageRow> _messages = [];
+    private readonly Picker _sessionPicker = new() { Title = "Chat" };
+    private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
+    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
+    private readonly Button _deleteChatBtn = new() { Text = "✕", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
+    private readonly Picker _modelPicker = new() { Title = "Model" };
+
     private readonly FlexLayout _attachmentsBar = new() { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
     private readonly Label _noDocsLabel = new() { FontSize = 12 };
-    private readonly Label _emptyStateLabel = new() { FontSize = 14, HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(24) };
+    private readonly Label _emptyStateLabel = new() { FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(24) };
     private readonly Entry _promptEntry = new();
-    private readonly Button _sendBtn = new();
-    private readonly Button _newChatBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
+    private readonly Button _sendBtn = new() { CornerRadius = 8, Padding = new Thickness(14, 8) };
     private readonly HorizontalStackLayout _analysisBar = new() { Spacing = 6 };
     private readonly CollectionView _messageList;
 
     private List<AiProviderProfile> _profiles = [];
+    private List<ChatSession> _sessions = [];
+    private bool _suppressSessionChange;
     private bool _isBusy;
 
     public ChatPage(
@@ -64,17 +79,35 @@ public sealed class ChatPage : ContentPage
 
         _noDocsLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
         _emptyStateLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+        _renameChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _renameChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _deleteChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _deleteChatBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
+
+        _sessionPicker.SelectedIndexChanged += async (_, _) =>
+        {
+            if (_suppressSessionChange) return;
+            if (_sessionPicker.SelectedIndex >= 0 && _sessionPicker.SelectedIndex < _sessions.Count)
+                await _state.SelectSessionAsync(_sessions[_sessionPicker.SelectedIndex].Id);
+        };
+
+        _newChatBtn.Clicked += async (_, _) => await _state.StartNewSessionAsync();
+        _renameChatBtn.Clicked += async (_, _) =>
+        {
+            var title = await DisplayPromptAsync("Rename Chat", "Enter a new chat title:", initialValue: _state.ActiveSession.Title);
+            if (!string.IsNullOrWhiteSpace(title))
+                await _state.RenameActiveSessionAsync(title);
+        };
+        _deleteChatBtn.Clicked += async (_, _) =>
+        {
+            var confirm = await DisplayAlertAsync("Delete Chat", $"Delete '{_state.ActiveSession.Title}' and its messages?", "Delete", "Cancel");
+            if (confirm) await _state.DeleteActiveSessionAsync();
+        };
 
         _modelPicker.SelectedIndexChanged += (_, _) =>
         {
             if (_modelPicker.SelectedIndex >= 0 && _modelPicker.SelectedIndex < _profiles.Count)
                 _state.ActiveProfile = _profiles[_modelPicker.SelectedIndex];
-        };
-
-        _newChatBtn.Clicked += async (_, _) =>
-        {
-            await _state.StartNewSessionAsync();
-            await LoadSessionMessagesAsync();
         };
 
         _sendBtn.Clicked += async (_, _) => await SendMessageAsync();
@@ -88,9 +121,9 @@ public sealed class ChatPage : ContentPage
             {
                 var card = new Border
                 {
-                    StrokeShape = new RoundRectangle { CornerRadius = 12 },
+                    StrokeShape = new RoundRectangle { CornerRadius = 10 },
                     StrokeThickness = 1,
-                    Padding = new Thickness(12, 10),
+                    Padding = new Thickness(14, 10),
                     Margin = new Thickness(0, 4)
                 };
                 card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
@@ -98,30 +131,32 @@ public sealed class ChatPage : ContentPage
 
                 var roleLabel = new Label { FontSize = 11, FontAttributes = FontAttributes.Bold };
                 roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
-                roleLabel.SetBinding(Label.TextProperty, nameof(ChatMessage.Role));
+                roleLabel.SetBinding(Label.TextProperty, nameof(FormattedChatMessageRow.RoleLabel));
 
                 var contentLabel = new Label { FontSize = 14, LineBreakMode = LineBreakMode.WordWrap };
-                contentLabel.SetBinding(Label.TextProperty, nameof(ChatMessage.Content));
+                contentLabel.SetBinding(Label.FormattedTextProperty, nameof(FormattedChatMessageRow.FormattedContent));
 
                 card.Content = new VerticalStackLayout
                 {
-                    Spacing = 4,
+                    Spacing = 5,
                     Children = { roleLabel, contentLabel }
                 };
                 return card;
             })
         };
 
-        // Top Bar (Model selector + New Chat)
-        var topBar = new Grid
+        // Row 0: ChatGPT-style Session switcher + New/Rename/Delete
+        var sessionBar = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-            ColumnSpacing = 8
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 6
         };
-        topBar.Add(_modelPicker, 0, 0);
-        topBar.Add(_newChatBtn, 1, 0);
+        sessionBar.Add(_sessionPicker, 0, 0);
+        sessionBar.Add(_newChatBtn, 1, 0);
+        sessionBar.Add(_renameChatBtn, 2, 0);
+        sessionBar.Add(_deleteChatBtn, 3, 0);
 
-        // Basic Analysis quick strip
+        // Analysis + active plugin chips strip
         var analysisScroll = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
@@ -129,7 +164,6 @@ public sealed class ChatPage : ContentPage
             Content = _analysisBar
         };
 
-        // Composer
         var composer = new Grid
         {
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
@@ -140,25 +174,27 @@ public sealed class ChatPage : ContentPage
 
         var root = new Grid
         {
-            Padding = new Thickness(12),
+            Padding = new Thickness(14),
             RowSpacing = 8,
             RowDefinitions =
             [
-                new RowDefinition(GridLength.Auto), // Top bar
-                new RowDefinition(GridLength.Auto), // Background banner
-                new RowDefinition(GridLength.Auto), // Attached docs bar
-                new RowDefinition(GridLength.Auto), // Basic analysis strip
+                new RowDefinition(GridLength.Auto), // Saved chats bar
+                new RowDefinition(GridLength.Auto), // Model selector
+                new RowDefinition(GridLength.Auto), // Slim activity pill
+                new RowDefinition(GridLength.Auto), // Attached docs
+                new RowDefinition(GridLength.Auto), // Analysis + active plugins
                 new RowDefinition(GridLength.Star), // Messages
                 new RowDefinition(GridLength.Auto)  // Composer
             ]
         };
 
-        root.Add(topBar, 0, 0);
-        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 1);
-        root.Add(new VerticalStackLayout { Spacing = 4, Children = { _noDocsLabel, _attachmentsBar } }, 0, 2);
-        root.Add(analysisScroll, 0, 3);
-        root.Add(_messageList, 0, 4);
-        root.Add(composer, 0, 5);
+        root.Add(sessionBar, 0, 0);
+        root.Add(_modelPicker, 0, 1);
+        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 2);
+        root.Add(new VerticalStackLayout { Spacing = 4, Children = { _noDocsLabel, _attachmentsBar } }, 0, 3);
+        root.Add(analysisScroll, 0, 4);
+        root.Add(_messageList, 0, 5);
+        root.Add(composer, 0, 6);
 
         Content = root;
 
@@ -174,13 +210,23 @@ public sealed class ChatPage : ContentPage
         await RefreshStateAsync();
     }
 
+    private FormattedChatMessageRow ToRow(ChatMessage m)
+    {
+        var primary = Color.FromArgb(_theme.CurrentTheme.Primary);
+        var accent = Color.FromArgb(_theme.CurrentTheme.Accent);
+        return new FormattedChatMessageRow
+        {
+            Message = m,
+            FormattedContent = MarkdownLatexFormatter.Format(m.Content, primary, accent)
+        };
+    }
+
     private void ApplyLocalization()
     {
         FlowDirection = _loc.FlowDirection;
         Title = _loc["Nav_Chat"];
         _promptEntry.Placeholder = _loc["Chat_Placeholder"];
         _sendBtn.Text = _loc["Chat_Send"];
-        _newChatBtn.Text = _loc["Chat_NewSession"];
         _noDocsLabel.Text = _loc["Chat_NoDocs"];
         _emptyStateLabel.Text = _loc["Chat_EmptyState"];
 
@@ -191,50 +237,48 @@ public sealed class ChatPage : ContentPage
         AddAnalysisChip(_loc["Analysis_Glossary"], BasicAnalysisKind.GlossaryAndTerms);
         AddAnalysisChip(_loc["Analysis_Citations"], BasicAnalysisKind.CitationExtraction);
 
-        // Integrated optional plugin actions (appear automatically when enabled!)
+        // Strictly show plugin actions ONLY when installed & enabled
         if (_plugins.GetEnabledCapabilities<IVisualizationPlugin>().Count > 0)
-            AddPluginToolbarChip("🕸️ Diagram", RunDiagramPluginAsync);
+            AddPluginToolbarChip("❖ Diagram", RunDiagramPluginAsync);
         if (_plugins.GetEnabledCapabilities<IAnalysisPlugin>().Count > 0)
-            AddPluginToolbarChip("🔬 Deep Analysis", RunDeepAnalysisPluginAsync);
+            AddPluginToolbarChip("◈ Deep Analysis", RunDeepAnalysisPluginAsync);
         if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
-            AddPluginToolbarChip("🤖 Multi-AI", RunMultiAiPluginAsync);
+            AddPluginToolbarChip("⊞ Multi-AI", RunMultiAiPluginAsync);
         if (_plugins.GetEnabledCapabilities<IResearchToolPlugin>().Any(p => p.Manifest.Id == "mra.plugin.researchtools"))
-            AddPluginToolbarChip("🧪 Tools", RunResearchToolsPluginAsync);
-    }
-
-    private void AddPluginToolbarChip(string label, Func<Task> handler)
-    {
-        var btn = new Button
-        {
-            Text = label,
-            FontSize = 12,
-            Padding = new Thickness(10, 6),
-            CornerRadius = 16
-        };
-        btn.SetDynamicResource(Button.BackgroundColorProperty, "PrimaryColor");
-        btn.SetDynamicResource(Button.TextColorProperty, "PrimaryTextColor");
-        btn.Clicked += async (_, _) => await handler();
-        _analysisBar.Children.Add(btn);
+            AddPluginToolbarChip("✦ Tools", RunResearchToolsPluginAsync);
     }
 
     private void AddAnalysisChip(string label, BasicAnalysisKind kind)
     {
-        var btn = new Button
-        {
-            Text = label,
-            FontSize = 12,
-            Padding = new Thickness(10, 6),
-            CornerRadius = 16
-        };
+        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 14 };
         btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         btn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         btn.Clicked += async (_, _) => await RunBasicAnalysisAsync(kind, label);
         _analysisBar.Children.Add(btn);
     }
 
+    private void AddPluginToolbarChip(string label, Func<Task> handler)
+    {
+        var btn = new Button { Text = label, FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 14 };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "PrimaryColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "PrimaryTextColor");
+        btn.Clicked += async (_, _) => await handler();
+        _analysisBar.Children.Add(btn);
+    }
+
     private async Task RefreshStateAsync()
     {
-        _profiles = await _db.GetProviderProfilesAsync();
+        _sessions = await Task.Run(() => _state.GetAllSessionsAsync());
+        _suppressSessionChange = true;
+        try
+        {
+            _sessionPicker.ItemsSource = _sessions.Select(s => s.Title).ToList();
+            var sIdx = _sessions.FindIndex(s => s.Id == _state.ActiveSession.Id);
+            if (sIdx >= 0) _sessionPicker.SelectedIndex = sIdx;
+        }
+        finally { _suppressSessionChange = false; }
+
+        _profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
         _modelPicker.ItemsSource = _profiles.Select(p => $"{p.Name} ({p.Model})").ToList();
         var activeIdx = _profiles.FindIndex(p => p.Id == _state.ActiveProfile?.Id);
         if (activeIdx >= 0) _modelPicker.SelectedIndex = activeIdx;
@@ -247,19 +291,18 @@ public sealed class ChatPage : ContentPage
     private async Task RefreshAttachmentsAsync()
     {
         _attachmentsBar.Children.Clear();
-        var docIds = _state.ActiveSession.AttachedDocumentIds;
-        var docs = await _db.GetDocumentsByIdsAsync(docIds);
+        var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
         _noDocsLabel.IsVisible = docs.Count == 0;
 
         foreach (var doc in docs)
         {
             var chip = new Button
             {
-                Text = $"📄 {Truncate(doc.Title, 24)} ✕",
+                Text = $"◫ {Truncate(doc.Title, 24)}  ✕",
                 FontSize = 11,
                 Padding = new Thickness(8, 4),
                 Margin = new Thickness(0, 0, 6, 4),
-                CornerRadius = 14
+                CornerRadius = 12
             };
             chip.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
             chip.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
@@ -269,10 +312,10 @@ public sealed class ChatPage : ContentPage
                     .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.pdfreader");
                 if (pdfPlugin is not null)
                 {
-                    var choice = await DisplayActionSheetAsync(doc.Title, _loc["Common_Close"], null, "📖 Read & Annotate", "✕ Detach from Chat");
-                    if (choice == "📖 Read & Annotate")
+                    var choice = await DisplayActionSheetAsync(doc.Title, _loc["Common_Close"], null, "Read & Annotate", "Detach from Chat");
+                    if (choice == "Read & Annotate")
                         await Navigation.PushModalAsync(new PdfReaderModalPage(doc, pdfPlugin));
-                    else if (choice == "✕ Detach from Chat")
+                    else if (choice == "Detach from Chat")
                         await _state.DetachDocumentAsync(doc.Id);
                 }
                 else
@@ -286,9 +329,9 @@ public sealed class ChatPage : ContentPage
 
     private async Task LoadSessionMessagesAsync()
     {
-        var msgs = await _db.GetChatMessagesAsync(_state.ActiveSession.Id);
+        var msgs = await Task.Run(() => _db.GetChatMessagesAsync(_state.ActiveSession.Id));
         _messages.Clear();
-        foreach (var m in msgs) _messages.Add(m);
+        foreach (var m in msgs) _messages.Add(ToRow(m));
     }
 
     private async Task SendMessageAsync()
@@ -308,28 +351,41 @@ public sealed class ChatPage : ContentPage
         _sendBtn.IsEnabled = false;
         _promptEntry.Text = string.Empty;
 
+        // Auto-title brand new chats from the first user prompt (ChatGPT-style)
+        if (_messages.Count == 0 && (_state.ActiveSession.Title.StartsWith("New Chat") || _state.ActiveSession.Title.StartsWith("Chat ")))
+        {
+            var autoTitle = Truncate(text, 36);
+            await _state.RenameActiveSessionAsync(autoTitle);
+        }
+
         var userMsg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "user", Content = text };
-        _messages.Add(userMsg);
+        _messages.Add(ToRow(userMsg));
         await _db.AddChatMessageAsync(userMsg);
 
         try
         {
+            // Token-optimized: send compact FTS5 context + sliding window of last 6 turns only
+            var recentHistory = _messages
+                .Where(m => m.Message.Role is "user" or "assistant")
+                .TakeLast(6)
+                .Select(m => (m.Message.Role, m.Message.Content.Length > 1200 ? m.Message.Content[..1200] : m.Message.Content))
+                .ToList();
+
             var answer = await _bg.EnqueueAsync(
-                $"Chat ({profile.Model})",
+                $"Chat ({profile!.Model})",
                 "AI",
                 async (progress, ct) =>
                 {
-                    progress.Report((0.2, "Preparing document context..."));
-                    var context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, ct: ct);
-                    var fullPrompt = string.IsNullOrWhiteSpace(context) ? text : $"{context}\n\nQuestion:\n{text}";
+                    progress.Report((0.2, "Retrieving compact context..."));
+                    var context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, maxTotalChars: 8000, ct: ct);
+                    var sysPrompt = string.IsNullOrWhiteSpace(context)
+                        ? "You are a concise, precise research assistant. Use clean Markdown formatting."
+                        : $"You are a concise research assistant. Answer using the sources below and cite [1], [2].\n\n{context}";
 
-                    progress.Report((0.4, $"Streaming from {profile.Name}..."));
+                    progress.Report((0.45, $"Waiting for {profile.Model}..."));
                     var sb = new StringBuilder();
-                    await foreach (var token in _ai.StreamCompleteAsync(profile!, ((string, string)[])[("user", fullPrompt)],
-                        "You are a concise, accurate research assistant. Cite attached documents as [1], [2].", ct))
-                    {
+                    await foreach (var token in _ai.StreamCompleteAsync(profile, recentHistory, sysPrompt, ct))
                         sb.Append(token);
-                    }
                     return UnifiedAiClient.CleanReasoningTags(sb.ToString());
                 });
 
@@ -337,20 +393,20 @@ public sealed class ChatPage : ContentPage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = "assistant",
-                ModelLabel = profile!.Model,
+                ModelLabel = profile.Model,
                 Content = answer
             };
-            _messages.Add(assistantMsg);
+            _messages.Add(ToRow(assistantMsg));
             await _db.AddChatMessageAsync(assistantMsg);
         }
         catch (Exception ex)
         {
-            _messages.Add(new ChatMessage
+            _messages.Add(ToRow(new ChatMessage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = "system",
-                Content = $"⚠️ {FriendlyErrorHelper.FormatAiError(ex, profile)}"
-            });
+                Content = FriendlyErrorHelper.FormatAiError(ex, profile)
+            }));
         }
         finally
         {
@@ -369,7 +425,6 @@ public sealed class ChatPage : ContentPage
             await DisplayAlertAsync(_loc["Common_Error"], validationError, _loc["Common_Close"]);
             return;
         }
-
         if (_state.ActiveSession.AttachedDocumentIds.Count == 0)
         {
             await DisplayAlertAsync(_loc["Chat_BasicAnalysis"], _loc["Chat_NoDocs"], _loc["Common_Close"]);
@@ -382,30 +437,23 @@ public sealed class ChatPage : ContentPage
             var result = await _bg.EnqueueAsync(
                 $"Analysis: {label}",
                 "Analysis",
-                async (progress, ct) =>
-                {
-                    progress.Report((0.3, $"Running {label}..."));
-                    return await _analysis.AnalyzeAsync(profile, kind, _state.ActiveSession.AttachedDocumentIds, ct: ct);
-                });
+                (_, ct) => _analysis.AnalyzeAsync(profile!, kind, _state.ActiveSession.AttachedDocumentIds, ct: ct));
 
             var msg = new ChatMessage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = $"assistant · {label}",
-                ModelLabel = profile.Model,
+                ModelLabel = profile!.Model,
                 Content = result
             };
-            _messages.Add(msg);
+            _messages.Add(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, profile), _loc["Common_Close"]);
         }
-        finally
-        {
-            _isBusy = false;
-        }
+        finally { _isBusy = false; }
     }
 
     private async Task<List<PluginDocumentInput>> GetAttachedPluginDocsAsync()
@@ -455,13 +503,8 @@ public sealed class ChatPage : ContentPage
         {
             var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
                 (_, ct) => analysis.ExecuteAnalysisAsync(action.ActionId, inputs, providerProfileId: _state.ActiveProfile?.Id, ct: ct));
-            var msg = new ChatMessage
-            {
-                SessionId = _state.ActiveSession.Id,
-                Role = $"assistant · {action.FallbackTitle}",
-                Content = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}"
-            };
-            _messages.Add(msg);
+            var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = $"assistant · {action.FallbackTitle}", Content = res.Success ? res.ContentMarkdown : res.ErrorMessage ?? "Error" };
+            _messages.Add(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
@@ -490,7 +533,7 @@ public sealed class ChatPage : ContentPage
                 body = $"## Consensus Synthesis\n{res.SynthesizedAnswer}\n\n---\n\n{body}";
 
             var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "assistant · Multi-AI", Content = body };
-            _messages.Add(msg);
+            _messages.Add(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
@@ -514,13 +557,8 @@ public sealed class ChatPage : ContentPage
         {
             var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
                 (_, ct) => tool.RunToolAsync(selected.ActionId, inputs, extra, ct));
-            var msg = new ChatMessage
-            {
-                SessionId = _state.ActiveSession.Id,
-                Role = $"assistant · {selected.FallbackTitle}",
-                Content = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}"
-            };
-            _messages.Add(msg);
+            var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = $"assistant · {selected.FallbackTitle}", Content = res.Success ? res.ContentMarkdown : res.ErrorMessage ?? "Error" };
+            _messages.Add(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
             if (res.Success && selected.ActionId == "voice_brief")
                 _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);

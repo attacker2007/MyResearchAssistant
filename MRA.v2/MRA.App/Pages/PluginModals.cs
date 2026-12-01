@@ -6,7 +6,9 @@ using MRA.PluginAbstractions;
 namespace MRA.App.Pages;
 
 /// <summary>
-/// Integrated PDF Reader & Annotator modal unlocked by the PDF Reader plugin.
+/// True visual PDF Reader & Annotator modal unlocked by the PDF Reader plugin.
+/// Renders the actual PDF visually inside WebView (native WebView2 PDF viewer on Windows,
+/// PDF.js / URL viewer on Android) with a toggleable Text View and persistent page annotations.
 /// </summary>
 public sealed class PdfReaderModalPage : ContentPage
 {
@@ -15,10 +17,14 @@ public sealed class PdfReaderModalPage : ContentPage
     private readonly List<string> _pages;
     private int _pageIndex;
 
-    private readonly Label _pageHeader = new() { FontSize = 13, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
-    private readonly Editor _pageReader = new() { IsReadOnly = true, FontSize = 14, AutoSize = EditorAutoSizeOption.Disabled };
-    private readonly Picker _tagPicker = new() { WidthRequest = 115 };
-    private readonly Entry _noteEntry = new() { Placeholder = "Add highlight or annotation for this page..." };
+    private readonly Label _titleLbl = new() { FontSize = 14, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+    private readonly WebView _pdfWebView = new();
+    private readonly Grid _textModeContainer = new() { IsVisible = false, RowSpacing = 6 };
+    private readonly Label _pageCounterLbl = new() { FontSize = 12, VerticalOptions = LayoutOptions.Center };
+    private readonly Editor _pageReader = new() { IsReadOnly = true, FontSize = 13.5 };
+    private readonly Entry _pageNumEntry = new() { Placeholder = "Pg", Keyboard = Keyboard.Numeric, WidthRequest = 52, Text = "1" };
+    private readonly Picker _tagPicker = new() { WidthRequest = 110 };
+    private readonly Entry _noteEntry = new() { Placeholder = "Add highlight or annotation..." };
     private readonly Label _annotationsView = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
 
     public PdfReaderModalPage(ResearchDocument doc, IResearchToolPlugin pdfPlugin)
@@ -26,71 +32,135 @@ public sealed class PdfReaderModalPage : ContentPage
         _doc = doc;
         _pdfPlugin = pdfPlugin;
         Title = doc.Title;
+        _titleLbl.Text = doc.Title;
 
         var raw = string.IsNullOrWhiteSpace(doc.FullText) ? doc.Abstract : doc.FullText;
         _pages = Regex.Split(raw ?? "", @"(?=\[Page \d+\])")
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Select(s => s.Trim())
             .ToList();
-        if (_pages.Count == 0) _pages = ["(No readable text extracted from this document.)"];
+        if (_pages.Count == 0) _pages = ["(No extracted text available.)"];
+
+        var hasLocalPdf = !string.IsNullOrWhiteSpace(doc.FilePath) &&
+                          File.Exists(doc.FilePath) &&
+                          doc.FilePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+        if (hasLocalPdf)
+        {
+            if (DeviceInfo.Platform == DevicePlatform.WinUI)
+            {
+                // WebView2 natively renders actual PDFs with full zoom, search, images & equations
+                _pdfWebView.Source = new UrlWebViewSource { Url = new Uri(doc.FilePath!).AbsoluteUri };
+            }
+            else
+            {
+                // Android: render actual PDF via embedded PDF.js canvas using base64 data
+                var b64 = Convert.ToBase64String(File.ReadAllBytes(doc.FilePath!));
+                _pdfWebView.Source = new HtmlWebViewSource
+                {
+                    Html = $$"""
+                    <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+                    <style>body{margin:0;background:#111;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;}canvas{max-width:100%;box-shadow:0 2px 8px rgba(0,0,0,.4);}</style>
+                    </head><body><div id="pages"></div><script>
+                    const raw=atob("{{b64}}");const arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);
+                    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                    pdfjsLib.getDocument({data:arr}).promise.then(async pdf=>{
+                      const container=document.getElementById('pages');
+                      for(let p=1;p<=Math.min(pdf.numPages,30);p++){
+                        const page=await pdf.getPage(p);const vp=page.getViewport({scale:1.5});
+                        const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+                        container.appendChild(c);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+                      }
+                    });
+                    </script></body></html>
+                    """
+                };
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(doc.PdfUrl))
+        {
+            _pdfWebView.Source = new UrlWebViewSource { Url = doc.PdfUrl };
+        }
+        else
+        {
+            _pdfWebView.IsVisible = false;
+            _textModeContainer.IsVisible = true;
+        }
 
         _tagPicker.ItemsSource = new List<string> { "Highlight", "Important", "Method", "Question", "Quote" };
         _tagPicker.SelectedIndex = 0;
 
-        var closeBtn = new Button { Text = "✕ Close", FontSize = 12, Padding = new Thickness(10, 5) };
-        closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-        closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        var modeBtn = new Button { Text = "Text View", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8, IsVisible = _pdfWebView.IsVisible };
+        modeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        modeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        modeBtn.Clicked += (_, _) =>
+        {
+            var showText = !_textModeContainer.IsVisible;
+            _textModeContainer.IsVisible = showText;
+            _pdfWebView.IsVisible = !showText;
+            modeBtn.Text = showText ? "PDF View" : "Text View";
+        };
 
-        var prevBtn = new Button { Text = "← Prev", FontSize = 12, Padding = new Thickness(10, 5) };
-        prevBtn.Clicked += (_, _) => { if (_pageIndex > 0) { _pageIndex--; RenderPage(); } };
-
-        var nextBtn = new Button { Text = "Next →", FontSize = 12, Padding = new Thickness(10, 5) };
-        nextBtn.Clicked += (_, _) => { if (_pageIndex < _pages.Count - 1) { _pageIndex++; RenderPage(); } };
-
-        var extBtn = new Button { Text = "Open File", FontSize = 12, Padding = new Thickness(10, 5), IsVisible = !string.IsNullOrWhiteSpace(doc.FilePath) && File.Exists(doc.FilePath) };
+        var extBtn = new Button { Text = "External", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8, IsVisible = hasLocalPdf };
         extBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         extBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         extBtn.Clicked += async (_, _) =>
         {
-            if (!string.IsNullOrWhiteSpace(doc.FilePath) && File.Exists(doc.FilePath))
-                await Launcher.Default.OpenAsync(new OpenFileRequest { File = new ReadOnlyFile(doc.FilePath) });
+            if (hasLocalPdf) await Launcher.Default.OpenAsync(new OpenFileRequest { File = new ReadOnlyFile(doc.FilePath!) });
         };
+
+        var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
+        closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
 
         var topBar = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
-            ColumnSpacing = 6
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 8
         };
-        topBar.Add(prevBtn, 0, 0);
-        topBar.Add(nextBtn, 1, 0);
-        topBar.Add(_pageHeader, 2, 0);
-        topBar.Add(extBtn, 3, 0);
-        topBar.Add(closeBtn, 4, 0);
+        topBar.Add(_titleLbl, 0, 0);
+        topBar.Add(modeBtn, 1, 0);
+        topBar.Add(extBtn, 2, 0);
+        topBar.Add(closeBtn, 3, 0);
 
-        var saveNoteBtn = new Button { Text = "Save Note", FontSize = 12, Padding = new Thickness(10, 6) };
+        // Text mode controls
+        var prevBtn = new Button { Text = "← Prev", FontSize = 12, Padding = new Thickness(8, 4) };
+        prevBtn.Clicked += (_, _) => { if (_pageIndex > 0) { _pageIndex--; RenderTextPage(); } };
+        var nextBtn = new Button { Text = "Next →", FontSize = 12, Padding = new Thickness(8, 4) };
+        nextBtn.Clicked += (_, _) => { if (_pageIndex < _pages.Count - 1) { _pageIndex++; RenderTextPage(); } };
+        var textNav = new HorizontalStackLayout { Spacing = 8, Children = { prevBtn, nextBtn, _pageCounterLbl } };
+
+        _textModeContainer.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)];
+        _textModeContainer.Add(textNav, 0, 0);
+        _textModeContainer.Add(_pageReader, 0, 1);
+
+        // Annotation bar
+        var saveNoteBtn = new Button { Text = "Save Note", FontSize = 12, Padding = new Thickness(10, 6), CornerRadius = 8 };
         saveNoteBtn.Clicked += async (_, _) => await SaveAnnotationAsync();
 
-        var copyNotesBtn = new Button { Text = "Copy Notes", FontSize = 11, Padding = new Thickness(8, 4) };
+        var copyNotesBtn = new Button { Text = "Copy Notes", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
         copyNotesBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         copyNotesBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         copyNotesBtn.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(_annotationsView.Text ?? "");
 
         var annotateBar = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             ColumnSpacing = 6
         };
-        annotateBar.Add(_tagPicker, 0, 0);
-        annotateBar.Add(_noteEntry, 1, 0);
-        annotateBar.Add(saveNoteBtn, 2, 0);
+        annotateBar.Add(_pageNumEntry, 0, 0);
+        annotateBar.Add(_tagPicker, 1, 0);
+        annotateBar.Add(_noteEntry, 2, 0);
+        annotateBar.Add(saveNoteBtn, 3, 0);
 
         var notesCard = new Border
         {
             StrokeShape = new RoundRectangle { CornerRadius = 10 },
             StrokeThickness = 1,
             Padding = new Thickness(10),
-            MaximumHeightRequest = 140,
+            MaximumHeightRequest = 125,
             Content = new ScrollView
             {
                 Content = new VerticalStackLayout
@@ -120,18 +190,20 @@ public sealed class PdfReaderModalPage : ContentPage
             ]
         };
         root.Add(topBar, 0, 0);
-        root.Add(_pageReader, 0, 1);
+        root.Add(_pdfWebView, 0, 1);
+        root.Add(_textModeContainer, 0, 1);
         root.Add(annotateBar, 0, 2);
         root.Add(notesCard, 0, 3);
 
         Content = root;
-        RenderPage();
+        RenderTextPage();
         _ = RefreshAnnotationsAsync();
     }
 
-    private void RenderPage()
+    private void RenderTextPage()
     {
-        _pageHeader.Text = $"{_doc.Title}  ·  Page {_pageIndex + 1} / {_pages.Count}";
+        _pageCounterLbl.Text = $"Page {_pageIndex + 1} / {_pages.Count}";
+        _pageNumEntry.Text = (_pageIndex + 1).ToString();
         _pageReader.Text = _pages[_pageIndex];
     }
 
@@ -139,9 +211,10 @@ public sealed class PdfReaderModalPage : ContentPage
     {
         var note = _noteEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(note)) return;
+        var page = int.TryParse(_pageNumEntry.Text, out var p) && p > 0 ? p : _pageIndex + 1;
         var tag = _tagPicker.SelectedItem?.ToString() ?? "Highlight";
         var docInput = new PluginDocumentInput(_doc.Id, _doc.Title, _doc.Authors, _doc.Year, _doc.FullText, _doc.Doi, _doc.SourceUrl);
-        await _pdfPlugin.RunToolAsync("add_annotation", [docInput], $"{_pageIndex + 1}|{tag}|{note}");
+        await _pdfPlugin.RunToolAsync("add_annotation", (PluginDocumentInput[])[docInput], $"{page}|{tag}|{note}");
         _noteEntry.Text = string.Empty;
         await RefreshAnnotationsAsync();
     }
@@ -149,13 +222,13 @@ public sealed class PdfReaderModalPage : ContentPage
     private async Task RefreshAnnotationsAsync()
     {
         var docInput = new PluginDocumentInput(_doc.Id, _doc.Title, _doc.Authors, _doc.Year, _doc.FullText, _doc.Doi, _doc.SourceUrl);
-        var res = await _pdfPlugin.RunToolAsync("list_annotations", [docInput]);
+        var res = await _pdfPlugin.RunToolAsync("list_annotations", (PluginDocumentInput[])[docInput]);
         _annotationsView.Text = res.ContentMarkdown;
     }
 }
 
 /// <summary>
-/// Integrated interactive Mermaid diagram viewer unlocked by the Mind Maps & Diagrams plugin.
+/// Interactive Mermaid diagram viewer unlocked by the Mind Maps & Diagrams plugin.
 /// </summary>
 public sealed class DiagramViewerModalPage : ContentPage
 {
@@ -179,7 +252,6 @@ public sealed class DiagramViewerModalPage : ContentPage
               <style>
                 body { margin: 0; padding: 16px; background: {{bg}}; color: {{fg}}; font-family: system-ui, sans-serif; }
                 .mermaid { display: flex; justify-content: center; }
-                pre { white-space: pre-wrap; font-size: 13px; }
               </style>
               <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
             </head>
@@ -197,7 +269,7 @@ public sealed class DiagramViewerModalPage : ContentPage
 
         var codeEditor = new Editor { Text = mermaidCode, IsReadOnly = true, IsVisible = false, FontSize = 12 };
 
-        var toggleCodeBtn = new Button { Text = "Code", FontSize = 12, Padding = new Thickness(10, 5) };
+        var toggleCodeBtn = new Button { Text = "Code", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
         toggleCodeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         toggleCodeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         toggleCodeBtn.Clicked += (_, _) =>
@@ -206,10 +278,10 @@ public sealed class DiagramViewerModalPage : ContentPage
             webView.IsVisible = !codeEditor.IsVisible;
         };
 
-        var copyBtn = new Button { Text = "Copy Mermaid", FontSize = 12, Padding = new Thickness(10, 5) };
+        var copyBtn = new Button { Text = "Copy Mermaid", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
         copyBtn.Clicked += async (_, _) => await Clipboard.Default.SetTextAsync(mermaidCode);
 
-        var closeBtn = new Button { Text = "✕ Close", FontSize = 12, Padding = new Thickness(10, 5) };
+        var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
         closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
@@ -217,9 +289,9 @@ public sealed class DiagramViewerModalPage : ContentPage
         var topBar = new Grid
         {
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
-            ColumnSpacing = 6
+            ColumnSpacing = 8
         };
-        topBar.Add(new Label { Text = $"🕸️ {title}", FontAttributes = FontAttributes.Bold, FontSize = 15, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        topBar.Add(new Label { Text = $"❖  {title}", FontAttributes = FontAttributes.Bold, FontSize = 15, VerticalOptions = LayoutOptions.Center }, 0, 0);
         topBar.Add(toggleCodeBtn, 1, 0);
         topBar.Add(copyBtn, 2, 0);
         topBar.Add(closeBtn, 3, 0);
@@ -245,28 +317,27 @@ public sealed class WebPreviewModalPage : ContentPage
     public WebPreviewModalPage(string title, string url, Func<Task>? onSaveAndAttach = null)
     {
         Title = title;
-
         var webView = new WebView { Source = url };
 
-        var backBtn = new Button { Text = "←", FontSize = 13, Padding = new Thickness(8, 4) };
+        var backBtn = new Button { Text = "←", FontSize = 13, Padding = new Thickness(8, 4), CornerRadius = 6 };
         backBtn.Clicked += (_, _) => { if (webView.CanGoBack) webView.GoBack(); };
 
-        var fwdBtn = new Button { Text = "→", FontSize = 13, Padding = new Thickness(8, 4) };
+        var fwdBtn = new Button { Text = "→", FontSize = 13, Padding = new Thickness(8, 4), CornerRadius = 6 };
         fwdBtn.Clicked += (_, _) => { if (webView.CanGoForward) webView.GoForward(); };
 
-        var extBtn = new Button { Text = "Browser", FontSize = 12, Padding = new Thickness(8, 4) };
+        var extBtn = new Button { Text = "Browser", FontSize = 12, Padding = new Thickness(8, 4), CornerRadius = 6 };
         extBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         extBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         extBtn.Clicked += async (_, _) => await Launcher.Default.OpenAsync(url);
 
-        var saveBtn = new Button { Text = "Save & Attach", FontSize = 12, Padding = new Thickness(8, 4), IsVisible = onSaveAndAttach is not null };
+        var saveBtn = new Button { Text = "Save & Attach", FontSize = 12, Padding = new Thickness(8, 4), CornerRadius = 6, IsVisible = onSaveAndAttach is not null };
         saveBtn.Clicked += async (_, _) =>
         {
             if (onSaveAndAttach is not null) await onSaveAndAttach();
             await Navigation.PopModalAsync();
         };
 
-        var closeBtn = new Button { Text = "✕", FontSize = 12, Padding = new Thickness(8, 4) };
+        var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(8, 4), CornerRadius = 6 };
         closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
@@ -288,8 +359,8 @@ public sealed class WebPreviewModalPage : ContentPage
 
         var root = new Grid
         {
-            Padding = new Thickness(10),
-            RowSpacing = 6,
+            Padding = new Thickness(12),
+            RowSpacing = 8,
             RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)]
         };
         root.Add(topBar, 0, 0);

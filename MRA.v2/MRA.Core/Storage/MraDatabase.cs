@@ -447,6 +447,36 @@ public sealed class MraDatabase : IDisposable
         return list;
     }
 
+    public async Task RenameChatSessionAsync(string sessionId, string newTitle, CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE chat_sessions SET title = $t, updated_utc = $u WHERE id = $id;";
+            cmd.Parameters.AddWithValue("$t", newTitle.Trim());
+            cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O"));
+            cmd.Parameters.AddWithValue("$id", sessionId);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        finally { _writeLock.Release(); }
+    }
+
+    public async Task DeleteChatSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM chat_sessions WHERE id = $id;";
+            cmd.Parameters.AddWithValue("$id", sessionId);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        finally { _writeLock.Release(); }
+    }
+
     public async Task AttachDocumentsToChatAsync(string sessionId, IEnumerable<string> documentIds, CancellationToken ct = default)
     {
         await _writeLock.WaitAsync(ct);

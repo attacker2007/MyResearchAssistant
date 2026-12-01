@@ -3,9 +3,6 @@ using MRA.Core.Storage;
 
 namespace MRA.App.Services;
 
-/// <summary>
-/// Shared lightweight UI state coordinating active chat session, selected AI profile, and attached documents across pages.
-/// </summary>
 public sealed class AppStateService
 {
     private readonly MraDatabase _db;
@@ -31,7 +28,7 @@ public sealed class AppStateService
         var sessions = await _db.GetChatSessionsAsync();
         if (sessions.Count == 0)
         {
-            ActiveSession = new ChatSession { Title = "Research Chat" };
+            ActiveSession = new ChatSession { Title = "New Chat" };
             await _db.UpsertChatSessionAsync(ActiveSession);
         }
         else
@@ -41,10 +38,45 @@ public sealed class AppStateService
         Notify();
     }
 
-    public async Task StartNewSessionAsync()
+    public Task<List<ChatSession>> GetAllSessionsAsync() => _db.GetChatSessionsAsync();
+
+    public async Task SelectSessionAsync(string sessionId)
     {
-        ActiveSession = new ChatSession { Title = $"Chat {DateTime.Now:HH:mm}" };
+        var sessions = await _db.GetChatSessionsAsync();
+        var match = sessions.FirstOrDefault(s => s.Id == sessionId);
+        if (match is null) return;
+        ActiveSession = match;
+        Notify();
+    }
+
+    public async Task StartNewSessionAsync(string? title = null)
+    {
+        ActiveSession = new ChatSession { Title = string.IsNullOrWhiteSpace(title) ? $"Chat {DateTime.Now:MMM d HH:mm}" : title.Trim() };
         await _db.UpsertChatSessionAsync(ActiveSession);
+        Notify();
+    }
+
+    public async Task RenameActiveSessionAsync(string newTitle)
+    {
+        if (string.IsNullOrWhiteSpace(newTitle)) return;
+        ActiveSession.Title = newTitle.Trim();
+        await _db.RenameChatSessionAsync(ActiveSession.Id, ActiveSession.Title);
+        Notify();
+    }
+
+    public async Task DeleteActiveSessionAsync()
+    {
+        await _db.DeleteChatSessionAsync(ActiveSession.Id);
+        var remaining = await _db.GetChatSessionsAsync();
+        if (remaining.Count == 0)
+        {
+            ActiveSession = new ChatSession { Title = "New Chat" };
+            await _db.UpsertChatSessionAsync(ActiveSession);
+        }
+        else
+        {
+            ActiveSession = remaining[0];
+        }
         Notify();
     }
 

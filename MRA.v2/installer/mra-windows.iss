@@ -1,5 +1,5 @@
 #define MyAppName "MyResearchAssistant"
-#define MyAppVersion "2.3.0"
+#define MyAppVersion "2.4.0"
 #define MyAppPublisher "MyResearchAssistant"
 #define MyAppExeName "MRA.App.exe"
 #define MyAppURL "https://github.com/attacker2007/MyResearchAssistant"

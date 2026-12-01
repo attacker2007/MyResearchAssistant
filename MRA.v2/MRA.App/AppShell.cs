@@ -4,9 +4,9 @@ using MRA.App.Services;
 namespace MRA.App;
 
 /// <summary>
-/// Responsive navigation shell:
-/// - Windows Desktop: populated FlyoutItem sidebar (Chat, Documents, Plugins, Settings)
-/// - Android Mobile: clean bottom TabBar
+/// Clean, professional navigation shell with monochrome icons:
+/// - Windows Desktop: locked left sidebar (Chat, Documents, Plugins, Settings)
+/// - Android Mobile: bottom TabBar
 /// </summary>
 public sealed class AppShell : Shell
 {
@@ -37,7 +37,7 @@ public sealed class AppShell : Shell
         if (DeviceInfo.Idiom == DeviceIdiom.Desktop)
         {
             FlyoutBehavior = FlyoutBehavior.Locked;
-            FlyoutWidth = 200;
+            FlyoutWidth = 196;
 
             _chatFlyout = new FlyoutItem { Route = "flyout_chat" };
             _chatFlyout.Items.Add(_chatTab);
@@ -77,9 +77,9 @@ public sealed class AppShell : Shell
         _pluginsTab.Title = _loc["Nav_Plugins"];
         _settingsTab.Title = _loc["Nav_Settings"];
 
-        if (_chatFlyout is not null) _chatFlyout.Title = $"💬  {_loc["Nav_Chat"]}";
-        if (_docsFlyout is not null) _docsFlyout.Title = $"📄  {_loc["Nav_Documents"]}";
-        if (_pluginsFlyout is not null) _pluginsFlyout.Title = $"🧩  {_loc["Nav_Plugins"]}";
-        if (_settingsFlyout is not null) _settingsFlyout.Title = $"⚙️  {_loc["Nav_Settings"]}";
+        if (_chatFlyout is not null) _chatFlyout.Title = $"▸  {_loc["Nav_Chat"]}";
+        if (_docsFlyout is not null) _docsFlyout.Title = $"◫  {_loc["Nav_Documents"]}";
+        if (_pluginsFlyout is not null) _pluginsFlyout.Title = $"⊞  {_loc["Nav_Plugins"]}";
+        if (_settingsFlyout is not null) _settingsFlyout.Title = $"⚙  {_loc["Nav_Settings"]}";
     }
 }

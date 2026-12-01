@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Maui.Controls.Shapes;
 using MRA.App.Services;
 using MRA.App.Views;
@@ -32,6 +33,7 @@ public sealed class OfflineDocRow
 public sealed class OnlinePaperRow
 {
     public required OnlinePaperResult Paper { get; init; }
+    public bool ShowWebPreview { get; init; }
     public string Title => Paper.Title;
     public string Authors => Paper.AuthorsDisplay;
     public string MetaLine
@@ -39,7 +41,7 @@ public sealed class OnlinePaperRow
         get
         {
             var yr = Paper.Year?.ToString() ?? "n.d.";
-            var pdf = !string.IsNullOrWhiteSpace(OnlineResearchService.ResolveBestPdfUrl(Paper)) ? " · 📄 PDF" : "";
+            var pdf = !string.IsNullOrWhiteSpace(OnlineResearchService.ResolveBestPdfUrl(Paper)) ? " · PDF" : "";
             return $"{Paper.Source} · {yr} · {Paper.CitationCount:N0} citations{pdf}";
         }
     }
@@ -80,8 +82,10 @@ public sealed class DocumentsPage : ContentPage
     private readonly Button _attachSelectedBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _attachAllBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _deleteSelectedBtn = new() { Text = "Delete Selected", FontSize = 12, Padding = new Thickness(10, 6) };
-    private readonly Button _refManagerBtn = new() { Text = "📚 Ref Manager", FontSize = 12, Padding = new Thickness(10, 6), IsVisible = false };
+    private readonly Button _newFolderBtn = new() { Text = "+ Folder", FontSize = 12, Padding = new Thickness(10, 6) };
+    private readonly Button _refManagerBtn = new() { Text = "▤ Ref Manager", FontSize = 12, Padding = new Thickness(10, 6), IsVisible = false };
     private readonly HorizontalStackLayout _foldersBar = new() { Spacing = 6 };
+    private string? _activeFolderFilter;
     private readonly CollectionView _previewList;
     private readonly CollectionView _offlineList;
 
@@ -136,6 +140,7 @@ public sealed class DocumentsPage : ContentPage
         _attachSelectedBtn.Clicked += async (_, _) => await AttachSelectedOfflineAsync();
         _attachAllBtn.Clicked += async (_, _) => await AttachAllOfflineAsync();
         _deleteSelectedBtn.Clicked += async (_, _) => await DeleteSelectedOfflineAsync();
+        _newFolderBtn.Clicked += async (_, _) => await CreateFolderAsync();
         _refManagerBtn.Clicked += async (_, _) => await RunReferenceManagerAsync();
 
         var folderBar = new Grid
@@ -154,7 +159,7 @@ public sealed class DocumentsPage : ContentPage
             Content = new HorizontalStackLayout
             {
                 Spacing = 6,
-                Children = { _importSelectedFilesBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
+                Children = { _importSelectedFilesBtn, _newFolderBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
             }
         };
 
@@ -210,7 +215,7 @@ public sealed class DocumentsPage : ContentPage
                 sub.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
                 sub.SetBinding(Label.TextProperty, nameof(OfflineDocRow.Subtitle));
 
-                var openBtn = new Button { Text = "Read", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+                var openBtn = new Button { Text = "Open", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
                 openBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
                 openBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
                 openBtn.Clicked += async (s, _) =>
@@ -227,9 +232,9 @@ public sealed class DocumentsPage : ContentPage
                         {
                             await Launcher.Default.OpenAsync(new OpenFileRequest { File = new ReadOnlyFile(r.Doc.FilePath) });
                         }
-                        else
+                        else if (!string.IsNullOrWhiteSpace(r.Doc.SourceUrl))
                         {
-                            await DisplayAlertAsync("Read Document", "Install the 'PDF Reader & Annotator' plugin in Plugins to read & annotate documents inside MRA.", _loc["Common_Close"]);
+                            await Launcher.Default.OpenAsync(r.Doc.SourceUrl);
                         }
                     }
                 };
@@ -329,9 +334,10 @@ public sealed class DocumentsPage : ContentPage
                 meta.SetBinding(Label.TextProperty, nameof(OnlinePaperRow.MetaLine));
 
                 var saveBtn = MakeSmallActionBtn("Docs_DownloadAttach", async r => await SaveAndAttachOnlineAsync(r.Paper));
-                var previewBtn = new Button { Text = "🌐 Preview", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+                var previewBtn = new Button { Text = "◎ Preview", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
                 previewBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
                 previewBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+                previewBtn.SetBinding(Button.IsVisibleProperty, nameof(OnlinePaperRow.ShowWebPreview));
                 previewBtn.Clicked += async (s, _) =>
                 {
                     if ((s as Button)?.BindingContext is OnlinePaperRow r)
@@ -450,7 +456,71 @@ public sealed class DocumentsPage : ContentPage
         var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
             (_, ct) => plugin.RunToolAsync(selected.ActionId, [], input, ct));
 
-        await DisplayAlertAsync(res.Title, res.Success ? res.ContentMarkdown : (res.ErrorMessage ?? "Failed"), _loc["Common_Close"]);
+        if (!res.Success)
+        {
+            await DisplayAlertAsync(res.Title, res.ErrorMessage ?? "Failed to fetch references.", _loc["Common_Close"]);
+            return;
+        }
+
+        // Automatically import every fetched Zotero/Mendeley/BibTeX reference into MraDatabase!
+        int imported = 0;
+        if (res.Metadata is not null && res.Metadata.TryGetValue("imported_items_json", out var json))
+        {
+            var folderName = res.Metadata.TryGetValue("folder_name", out var fn) ? fn : "Imported References";
+            await _db.SaveWatchedFolderAsync(folderName);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in doc.RootElement.EnumerateArray())
+                {
+                    var title = el.TryGetProperty("Title", out var t) ? t.GetString() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(title)) continue;
+                    var authors = el.TryGetProperty("Authors", out var a) ? a.GetString() ?? "" : "";
+                    var yrStr = el.TryGetProperty("Year", out var y) ? y.GetString() ?? "" : "";
+                    int? yr = int.TryParse(yrStr.Length >= 4 ? yrStr[..4] : yrStr, out var yv) ? yv : null;
+                    var venue = el.TryGetProperty("Venue", out var v) ? v.GetString() ?? "" : "";
+                    var doi = el.TryGetProperty("Doi", out var d) ? d.GetString() : null;
+                    var abs = el.TryGetProperty("Abstract", out var ab) ? ab.GetString() ?? "" : "";
+                    var source = el.TryGetProperty("Source", out var s) ? s.GetString() ?? "REF" : "REF";
+
+                    var fullText = $"{title}\nAuthors: {authors}\nVenue: {venue} ({yrStr})\nDOI: {doi}\n\n{abs}".Trim();
+                    var rd = new ResearchDocument
+                    {
+                        Id = $"ref_{Math.Abs((title + doi).GetHashCode()):X}",
+                        Title = title,
+                        Authors = authors,
+                        Year = yr,
+                        SourceKind = DocumentSourceKind.OnlinePaper,
+                        FileType = source.ToUpperInvariant(),
+                        FolderRoot = folderName,
+                        Doi = string.IsNullOrWhiteSpace(doi) ? null : doi,
+                        SourceUrl = string.IsNullOrWhiteSpace(doi) ? null : $"https://doi.org/{doi}",
+                        Abstract = abs,
+                        FullText = fullText,
+                        AddedUtc = DateTime.UtcNow
+                    };
+                    await _db.UpsertDocumentAsync(rd);
+                    imported++;
+                }
+            }
+            _activeFolderFilter = folderName;
+            await ReloadOfflineDocsAsync();
+            _statusLabel.Text = $"✓ Imported {imported} reference(s) into folder '{folderName}'.";
+        }
+        else
+        {
+            await DisplayAlertAsync(res.Title, res.ContentMarkdown, _loc["Common_Close"]);
+        }
+    }
+
+    private async Task CreateFolderAsync()
+    {
+        var name = await DisplayPromptAsync("New Folder", "Enter folder name (e.g. Literature Review, Quantum Papers):");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        await _db.SaveWatchedFolderAsync(name.Trim());
+        _activeFolderFilter = name.Trim();
+        await ReloadOfflineDocsAsync();
+        _statusLabel.Text = $"Created folder '{name.Trim()}'.";
     }
 
     private Button MakeSmallActionBtn(string locKey, Func<OnlinePaperRow, Task> handler)
@@ -508,27 +578,45 @@ public sealed class DocumentsPage : ContentPage
 
     private async Task ReloadOfflineDocsAsync()
     {
-        var docs = await Task.Run(() => _db.GetDocumentsAsync());
+        var docs = await Task.Run(() => _db.GetDocumentsAsync(_activeFolderFilter));
         var folders = await Task.Run(() => _db.GetWatchedFoldersAsync());
 
         _offlineRows = docs.Select(d => new OfflineDocRow { Doc = d }).ToList();
         _offlineList.ItemsSource = _offlineRows;
 
         _foldersBar.Children.Clear();
+        var allChip = new Button
+        {
+            Text = "All",
+            FontSize = 11,
+            Padding = new Thickness(10, 4),
+            CornerRadius = 12
+        };
+        allChip.SetDynamicResource(Button.BackgroundColorProperty, _activeFolderFilter is null ? "PrimaryColor" : "SurfaceElevatedColor");
+        allChip.SetDynamicResource(Button.TextColorProperty, _activeFolderFilter is null ? "PrimaryTextColor" : "TextPrimaryColor");
+        allChip.Clicked += async (_, _) => { _activeFolderFilter = null; await ReloadOfflineDocsAsync(); };
+        _foldersBar.Children.Add(allChip);
+
         foreach (var folder in folders)
         {
             var shortName = System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'));
             if (string.IsNullOrWhiteSpace(shortName)) shortName = folder;
+            var isSelected = string.Equals(_activeFolderFilter, folder, StringComparison.OrdinalIgnoreCase);
+
             var chip = new Button
             {
-                Text = $"📁 {shortName} ✕",
+                Text = $"◫ {shortName}",
                 FontSize = 11,
                 Padding = new Thickness(8, 4),
                 CornerRadius = 12
             };
-            chip.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-            chip.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-            chip.Clicked += async (_, _) => await DeleteImportedFolderAsync(folder, shortName);
+            chip.SetDynamicResource(Button.BackgroundColorProperty, isSelected ? "PrimaryColor" : "SurfaceElevatedColor");
+            chip.SetDynamicResource(Button.TextColorProperty, isSelected ? "PrimaryTextColor" : "TextPrimaryColor");
+            chip.Clicked += async (_, _) =>
+            {
+                if (isSelected) await DeleteImportedFolderAsync(folder, shortName);
+                else { _activeFolderFilter = folder; await ReloadOfflineDocsAsync(); }
+            };
             _foldersBar.Children.Add(chip);
         }
     }
@@ -728,7 +816,8 @@ public sealed class DocumentsPage : ContentPage
                 });
 
             _estimatedTotal = pageRes.EstimatedTotalCount;
-            var newRows = pageRes.Items.Select(p => new OnlinePaperRow { Paper = p });
+            var showWeb = _plugins.IsEnabled("mra.plugin.webviewer");
+            var newRows = pageRes.Items.Select(p => new OnlinePaperRow { Paper = p, ShowWebPreview = showWeb });
             _onlineRows = reset ? newRows.ToList() : [.. _onlineRows, .. newRows];
 
             // Single atomic ItemsSource swap -> 1 layout pass, zero UI freeze!
@@ -772,7 +861,8 @@ public sealed class DocumentsPage : ContentPage
                     };
                 });
 
-            _onlineRows = list.Select(p => new OnlinePaperRow { Paper = p }).ToList();
+            var showWeb = _plugins.IsEnabled("mra.plugin.webviewer");
+            _onlineRows = list.Select(p => new OnlinePaperRow { Paper = p, ShowWebPreview = showWeb }).ToList();
             _onlineList.ItemsSource = _onlineRows;
             _loadMoreBtn.IsVisible = false;
             _backToSearchBtn.IsVisible = _savedSearchRows is not null;

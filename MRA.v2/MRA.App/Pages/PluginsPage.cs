@@ -25,13 +25,13 @@ public sealed class PluginsPage : ContentPage
     private static readonly Dictionary<string, string> IntegrationHints = new(StringComparer.OrdinalIgnoreCase)
     {
         ["mra.plugin.themes"] = "Integrates into: Settings → Theme picker",
-        ["mra.plugin.multiai"] = "Integrates into: Chat → 🤖 Multi-AI button",
-        ["mra.plugin.deepanalysis"] = "Integrates into: Chat → Analysis toolbar",
-        ["mra.plugin.mindmaps"] = "Integrates into: Chat → 🕸️ Diagram viewer",
-        ["mra.plugin.refmanagers"] = "Integrates into: Documents → 📚 Ref Manager import",
-        ["mra.plugin.pdfreader"] = "Integrates into: Documents & Chat → 📖 Read & Annotate",
-        ["mra.plugin.webviewer"] = "Integrates into: Documents → Online → 🌐 Preview",
-        ["mra.plugin.researchtools"] = "Integrates into: Chat → 🧪 Tools menu"
+        ["mra.plugin.multiai"] = "Integrates into: Chat → ⊞ Multi-AI",
+        ["mra.plugin.deepanalysis"] = "Integrates into: Chat → ◈ Deep Analysis",
+        ["mra.plugin.mindmaps"] = "Integrates into: Chat → ❖ Diagram viewer",
+        ["mra.plugin.refmanagers"] = "Integrates into: Documents → ▤ Ref Manager import",
+        ["mra.plugin.pdfreader"] = "Integrates into: Documents & Chat → Visual PDF Reader & Annotator",
+        ["mra.plugin.webviewer"] = "Integrates into: Documents → Online → ◎ Preview",
+        ["mra.plugin.researchtools"] = "Integrates into: Chat → ✦ Tools"
     };
 
     public PluginsPage(

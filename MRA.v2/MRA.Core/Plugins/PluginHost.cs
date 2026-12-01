@@ -46,28 +46,28 @@ public sealed class PluginHost
     [
         new("mra.plugin.themes", "Extra Themes Pack",
             "Curated reading palettes: Sepia Academic, Midnight OLED, Forest Focus, Solarized Paper, High Contrast.",
-            "🎨", PluginCategory.Theme, "MRA.Plugin.Themes.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.Themes.dll"),
+            "◐", PluginCategory.Theme, "MRA.Plugin.Themes.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.Themes.dll"),
         new("mra.plugin.multiai", "Multi-AI Arena & Ensemble",
             "Query 2+ local/online models in parallel, compare side-by-side, and synthesize consensus.",
-            "🤖", PluginCategory.MultiAi, "MRA.Plugin.MultiAi.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MultiAi.dll"),
+            "⊞", PluginCategory.MultiAi, "MRA.Plugin.MultiAi.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MultiAi.dll"),
         new("mra.plugin.deepanalysis", "Deeper Research Analysis",
             "Literature Synthesis Matrix, Contradictions & Research Gaps, Claim-to-Evidence Audit, Peer Review.",
-            "🔬", PluginCategory.Analysis, "MRA.Plugin.DeepAnalysis.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.DeepAnalysis.dll"),
+            "◈", PluginCategory.Analysis, "MRA.Plugin.DeepAnalysis.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.DeepAnalysis.dll"),
         new("mra.plugin.mindmaps", "Mind Maps & Diagrams",
             "Generate Mermaid mind maps, methodology flowcharts, concept graphs, and research timelines.",
-            "🕸️", PluginCategory.Visualization, "MRA.Plugin.MindMaps.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MindMaps.dll"),
+            "❖", PluginCategory.Visualization, "MRA.Plugin.MindMaps.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.MindMaps.dll"),
         new("mra.plugin.refmanagers", "Reference Managers (Zotero / Mendeley / BibTeX)",
-            "Connect to Zotero (local SQLite or Web API), Mendeley API, or import .bib / .ris libraries.",
-            "📚", PluginCategory.ResearchTool, "MRA.Plugin.ReferenceManagers.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ReferenceManagers.dll"),
+            "Sync Zotero (Local or Web API), Mendeley API, or import .bib / .ris libraries straight into Documents.",
+            "▤", PluginCategory.ResearchTool, "MRA.Plugin.ReferenceManagers.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ReferenceManagers.dll"),
         new("mra.plugin.pdfreader", "PDF Reader, Annotator & Online Saver",
-            "Read PDFs page-by-page, save page highlights & annotations, export notes, and download PDFs from online URLs/arXiv.",
-            "📑", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll"),
+            "Render actual PDF files visually, save page highlights & annotations, and download online PDFs.",
+            "◫", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll"),
         new("mra.plugin.webviewer", "Webpage Renderer & Preview",
             "Preview online papers, DOIs, and web pages right inside MRA with an integrated WebView.",
-            "🌐", PluginCategory.ResearchTool, "MRA.Plugin.WebViewer.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.WebViewer.dll"),
+            "◎", PluginCategory.ResearchTool, "MRA.Plugin.WebViewer.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.WebViewer.dll"),
         new("mra.plugin.researchtools", "Research Companion Pack",
             "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, and Voice Briefs.",
-            "🧪", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll")
+            "✦", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll")
     ];
 
     public PluginHost(MraDatabase db, IAiClient ai, HttpClient http)

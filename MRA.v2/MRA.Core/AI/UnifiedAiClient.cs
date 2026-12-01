@@ -262,17 +262,32 @@ public sealed class UnifiedAiClient : IAiClient
 
     public async Task<(bool Ok, string Message)> TestConnectionAsync(AiProviderProfile profile, CancellationToken ct = default)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var models = await ListModelsAsync(profile, ct);
-            if (models.Count > 0)
-                return (true, $"Connected ({models.Count} models available).");
+            // Run an actual ultra-low-token completion against the exact configured model
+            var probeProfile = new AiProviderProfile
+            {
+                Id = profile.Id,
+                Name = profile.Name,
+                Kind = profile.Kind,
+                BaseUrl = profile.BaseUrl,
+                Model = profile.Model,
+                ApiKey = profile.ApiKey,
+                Temperature = 0.0,
+                MaxTokens = 8
+            };
 
-            var reply = await CompleteAsync(profile, [("user", "Reply with OK.")], "Respond with OK only.", ct);
-            return (!string.IsNullOrWhiteSpace(reply), string.IsNullOrWhiteSpace(reply) ? "Empty response." : "Connected.");
+            var reply = await CompleteAsync(probeProfile, [("user", "Reply with OK.")], "Respond with OK only.", ct);
+            sw.Stop();
+            var snippet = reply.Length > 24 ? reply[..24] + "…" : reply;
+            return !string.IsNullOrWhiteSpace(reply)
+                ? (true, $"{profile.Model} responded in {sw.ElapsedMilliseconds} ms (\"{snippet}\").")
+                : (false, $"Model '{profile.Model}' returned an empty response after {sw.ElapsedMilliseconds} ms.");
         }
         catch (Exception ex)
         {
+            sw.Stop();
             return (false, ex.Message);
         }
     }

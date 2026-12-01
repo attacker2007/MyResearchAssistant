@@ -6,6 +6,7 @@ using MRA.Core.Documents;
 using MRA.Core.Online;
 using MRA.Core.Plugins;
 using MRA.Core.Storage;
+using MRA.Core.Updates;
 
 namespace MRA.Core;
 
@@ -17,7 +18,7 @@ public static class MraCoreServiceCollectionExtensions
         services.AddSingleton(_ =>
         {
             var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("MyResearchAssistant/2.0 (mailto:research@mra.local)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MyResearchAssistant/2.3 (mailto:research@mra.local)");
             return client;
         });
         services.AddSingleton<IAiClient, UnifiedAiClient>();
@@ -25,6 +26,7 @@ public static class MraCoreServiceCollectionExtensions
         services.AddSingleton<DocumentContextBuilder>();
         services.AddSingleton<OnlineResearchService>();
         services.AddSingleton<BasicAnalysisService>();
+        services.AddSingleton<AppUpdateService>();
         services.AddSingleton<IBackgroundActivityManager>(_ => new BackgroundActivityManager(maxBackgroundConcurrency));
         services.AddSingleton<PluginHost>();
         return services;

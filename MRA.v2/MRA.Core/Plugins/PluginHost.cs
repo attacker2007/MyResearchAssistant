@@ -62,6 +62,9 @@ public sealed class PluginHost
         new("mra.plugin.pdfreader", "PDF Reader, Annotator & Online Saver",
             "Read PDFs page-by-page, save page highlights & annotations, export notes, and download PDFs from online URLs/arXiv.",
             "📑", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll"),
+        new("mra.plugin.webviewer", "Webpage Renderer & Preview",
+            "Preview online papers, DOIs, and web pages right inside MRA with an integrated WebView.",
+            "🌐", PluginCategory.ResearchTool, "MRA.Plugin.WebViewer.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.WebViewer.dll"),
         new("mra.plugin.researchtools", "Research Companion Pack",
             "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, and Voice Briefs.",
             "🧪", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll")

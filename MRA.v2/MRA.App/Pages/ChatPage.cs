@@ -11,6 +11,7 @@ using MRA.Core.Errors;
 using MRA.Core.Models;
 using MRA.Core.Plugins;
 using MRA.Core.Storage;
+using MRA.PluginAbstractions;
 
 namespace MRA.App.Pages;
 
@@ -22,6 +23,7 @@ public sealed class ChatPage : ContentPage
     private readonly BasicAnalysisService _analysis;
     private readonly IBackgroundActivityManager _bg;
     private readonly PluginHost _plugins;
+    private readonly ThemeService _theme;
     private readonly AppStateService _state;
     private readonly LocalizationService _loc;
 
@@ -46,6 +48,7 @@ public sealed class ChatPage : ContentPage
         BasicAnalysisService analysis,
         IBackgroundActivityManager bg,
         PluginHost plugins,
+        ThemeService theme,
         AppStateService state,
         LocalizationService loc)
     {
@@ -55,6 +58,7 @@ public sealed class ChatPage : ContentPage
         _analysis = analysis;
         _bg = bg;
         _plugins = plugins;
+        _theme = theme;
         _state = state;
         _loc = loc;
 
@@ -159,6 +163,7 @@ public sealed class ChatPage : ContentPage
         Content = root;
 
         _state.StateChanged += () => MainThread.BeginInvokeOnMainThread(async () => await RefreshStateAsync());
+        _plugins.PluginsChanged += () => MainThread.BeginInvokeOnMainThread(ApplyLocalization);
         _loc.PropertyChanged += (_, _) => MainThread.BeginInvokeOnMainThread(ApplyLocalization);
         ApplyLocalization();
     }
@@ -185,6 +190,31 @@ public sealed class ChatPage : ContentPage
         AddAnalysisChip(_loc["Analysis_Methodology"], BasicAnalysisKind.MethodologyOverview);
         AddAnalysisChip(_loc["Analysis_Glossary"], BasicAnalysisKind.GlossaryAndTerms);
         AddAnalysisChip(_loc["Analysis_Citations"], BasicAnalysisKind.CitationExtraction);
+
+        // Integrated optional plugin actions (appear automatically when enabled!)
+        if (_plugins.GetEnabledCapabilities<IVisualizationPlugin>().Count > 0)
+            AddPluginToolbarChip("🕸️ Diagram", RunDiagramPluginAsync);
+        if (_plugins.GetEnabledCapabilities<IAnalysisPlugin>().Count > 0)
+            AddPluginToolbarChip("🔬 Deep Analysis", RunDeepAnalysisPluginAsync);
+        if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
+            AddPluginToolbarChip("🤖 Multi-AI", RunMultiAiPluginAsync);
+        if (_plugins.GetEnabledCapabilities<IResearchToolPlugin>().Any(p => p.Manifest.Id == "mra.plugin.researchtools"))
+            AddPluginToolbarChip("🧪 Tools", RunResearchToolsPluginAsync);
+    }
+
+    private void AddPluginToolbarChip(string label, Func<Task> handler)
+    {
+        var btn = new Button
+        {
+            Text = label,
+            FontSize = 12,
+            Padding = new Thickness(10, 6),
+            CornerRadius = 16
+        };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "PrimaryColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "PrimaryTextColor");
+        btn.Clicked += async (_, _) => await handler();
+        _analysisBar.Children.Add(btn);
     }
 
     private void AddAnalysisChip(string label, BasicAnalysisKind kind)
@@ -233,7 +263,23 @@ public sealed class ChatPage : ContentPage
             };
             chip.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
             chip.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
-            chip.Clicked += async (_, _) => await _state.DetachDocumentAsync(doc.Id);
+            chip.Clicked += async (_, _) =>
+            {
+                var pdfPlugin = _plugins.GetEnabledCapabilities<IResearchToolPlugin>()
+                    .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.pdfreader");
+                if (pdfPlugin is not null)
+                {
+                    var choice = await DisplayActionSheetAsync(doc.Title, _loc["Common_Close"], null, "📖 Read & Annotate", "✕ Detach from Chat");
+                    if (choice == "📖 Read & Annotate")
+                        await Navigation.PushModalAsync(new PdfReaderModalPage(doc, pdfPlugin));
+                    else if (choice == "✕ Detach from Chat")
+                        await _state.DetachDocumentAsync(doc.Id);
+                }
+                else
+                {
+                    await _state.DetachDocumentAsync(doc.Id);
+                }
+            };
             _attachmentsBar.Children.Add(chip);
         }
     }
@@ -359,6 +405,129 @@ public sealed class ChatPage : ContentPage
         finally
         {
             _isBusy = false;
+        }
+    }
+
+    private async Task<List<PluginDocumentInput>> GetAttachedPluginDocsAsync()
+    {
+        var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
+        return docs.Select(d => new PluginDocumentInput(d.Id, d.Title, d.Authors, d.Year,
+            string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText, d.Doi, d.SourceUrl)).ToList();
+    }
+
+    private async Task RunDiagramPluginAsync()
+    {
+        var viz = _plugins.GetEnabledCapabilities<IVisualizationPlugin>().FirstOrDefault();
+        if (viz is null) return;
+        var choice = await DisplayActionSheetAsync("Generate Visual Diagram", _loc["Common_Close"], null,
+            viz.DiagramTypes.Select(d => d.FallbackTitle).ToArray());
+        var diag = viz.DiagramTypes.FirstOrDefault(d => d.FallbackTitle == choice);
+        if (diag is null) return;
+
+        var topic = await DisplayPromptAsync(diag.FallbackTitle, "Optional topic or leave blank to use attached documents:");
+        var inputs = await GetAttachedPluginDocsAsync();
+        try
+        {
+            var res = await _bg.EnqueueAsync(diag.FallbackTitle, "Plugin",
+                (_, ct) => viz.GenerateDiagramAsync(diag.ActionId, inputs, topic, _state.ActiveProfile?.Id, ct));
+            if (res.Success)
+                await Navigation.PushModalAsync(new DiagramViewerModalPage(res.Title, res.DiagramCode, _theme.CurrentTheme.IsDark));
+            else
+                await DisplayAlertAsync("Diagram", res.ErrorMessage ?? "Failed to generate diagram.", _loc["Common_Close"]);
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
+        }
+    }
+
+    private async Task RunDeepAnalysisPluginAsync()
+    {
+        var analysis = _plugins.GetEnabledCapabilities<IAnalysisPlugin>().FirstOrDefault();
+        if (analysis is null) return;
+        var choice = await DisplayActionSheetAsync("Deeper Analysis", _loc["Common_Close"], null,
+            analysis.Actions.Select(a => a.FallbackTitle).ToArray());
+        var action = analysis.Actions.FirstOrDefault(a => a.FallbackTitle == choice);
+        if (action is null) return;
+
+        var inputs = await GetAttachedPluginDocsAsync();
+        try
+        {
+            var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
+                (_, ct) => analysis.ExecuteAnalysisAsync(action.ActionId, inputs, providerProfileId: _state.ActiveProfile?.Id, ct: ct));
+            var msg = new ChatMessage
+            {
+                SessionId = _state.ActiveSession.Id,
+                Role = $"assistant · {action.FallbackTitle}",
+                Content = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}"
+            };
+            _messages.Add(msg);
+            await _db.AddChatMessageAsync(msg);
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
+        }
+    }
+
+    private async Task RunMultiAiPluginAsync()
+    {
+        var multi = _plugins.GetEnabledCapabilities<IMultiAiPlugin>().FirstOrDefault();
+        if (multi is null) return;
+        var prompt = _promptEntry.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(prompt))
+            prompt = await DisplayPromptAsync("Multi-AI Arena", "Enter prompt to query all your configured models in parallel:");
+        if (string.IsNullOrWhiteSpace(prompt)) return;
+
+        var profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
+        var targets = profiles.Take(3).Select(p => (p.Id, $"{p.Name} ({p.Model})")).ToList();
+        try
+        {
+            var res = await _bg.EnqueueAsync("Multi-AI Arena", "Plugin",
+                (_, ct) => multi.QueryMultipleAsync(prompt, "Be concise and cite evidence.", targets, true, ct: ct));
+            var body = string.Join("\n\n---\n\n", res.Responses.Select(r => $"### {r.DisplayName} ({r.Duration.TotalSeconds:F1}s)\n{(r.Success ? r.Content : r.ErrorMessage)}"));
+            if (!string.IsNullOrWhiteSpace(res.SynthesizedAnswer))
+                body = $"## Consensus Synthesis\n{res.SynthesizedAnswer}\n\n---\n\n{body}";
+
+            var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "assistant · Multi-AI", Content = body };
+            _messages.Add(msg);
+            await _db.AddChatMessageAsync(msg);
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
+        }
+    }
+
+    private async Task RunResearchToolsPluginAsync()
+    {
+        var tool = _plugins.GetEnabledCapabilities<IResearchToolPlugin>().FirstOrDefault(p => p.Manifest.Id == "mra.plugin.researchtools");
+        if (tool is null) return;
+        var choice = await DisplayActionSheetAsync("Research Tools", _loc["Common_Close"], null,
+            tool.Tools.Select(t => t.FallbackTitle).ToArray());
+        var selected = tool.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
+        if (selected is null) return;
+
+        var inputs = await GetAttachedPluginDocsAsync();
+        string? extra = selected.RequiresDocuments ? null : await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
+        try
+        {
+            var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
+                (_, ct) => tool.RunToolAsync(selected.ActionId, inputs, extra, ct));
+            var msg = new ChatMessage
+            {
+                SessionId = _state.ActiveSession.Id,
+                Role = $"assistant · {selected.FallbackTitle}",
+                Content = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}"
+            };
+            _messages.Add(msg);
+            await _db.AddChatMessageAsync(msg);
+            if (res.Success && selected.ActionId == "voice_brief")
+                _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
     }
 

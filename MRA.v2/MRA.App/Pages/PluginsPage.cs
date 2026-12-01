@@ -4,40 +4,43 @@ using MRA.App.Views;
 using MRA.Core.Background;
 using MRA.Core.Errors;
 using MRA.Core.Plugins;
-using MRA.Core.Storage;
-using MRA.PluginAbstractions;
 
 namespace MRA.App.Pages;
 
 /// <summary>
-/// On-Demand Plugin Marketplace: standalone app ships with 0 plugins installed;
-/// users install, enable/disable, run, or uninstall tiny plugin DLLs on demand.
+/// Clean Plugin Marketplace & Manager.
+/// Plugins are installed/toggled here and integrate directly into Chat, Documents, and Settings.
 /// </summary>
 public sealed class PluginsPage : ContentPage
 {
     private readonly PluginHost _pluginHost;
-    private readonly MraDatabase _db;
     private readonly IBackgroundActivityManager _bg;
-    private readonly AppStateService _state;
     private readonly LocalizationService _loc;
 
     private readonly VerticalStackLayout _pluginList = new() { Spacing = 10 };
     private readonly Label _titleLabel = new() { FontSize = 20, FontAttributes = FontAttributes.Bold };
     private readonly Label _subtitleLabel = new() { FontSize = 13 };
     private readonly Label _statusLabel = new() { FontSize = 12 };
-    private readonly Editor _outputBox = new() { HeightRequest = 220, IsReadOnly = true, IsVisible = false };
+
+    private static readonly Dictionary<string, string> IntegrationHints = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["mra.plugin.themes"] = "Integrates into: Settings → Theme picker",
+        ["mra.plugin.multiai"] = "Integrates into: Chat → 🤖 Multi-AI button",
+        ["mra.plugin.deepanalysis"] = "Integrates into: Chat → Analysis toolbar",
+        ["mra.plugin.mindmaps"] = "Integrates into: Chat → 🕸️ Diagram viewer",
+        ["mra.plugin.refmanagers"] = "Integrates into: Documents → 📚 Ref Manager import",
+        ["mra.plugin.pdfreader"] = "Integrates into: Documents & Chat → 📖 Read & Annotate",
+        ["mra.plugin.webviewer"] = "Integrates into: Documents → Online → 🌐 Preview",
+        ["mra.plugin.researchtools"] = "Integrates into: Chat → 🧪 Tools menu"
+    };
 
     public PluginsPage(
         PluginHost pluginHost,
-        MraDatabase db,
         IBackgroundActivityManager bg,
-        AppStateService state,
         LocalizationService loc)
     {
         _pluginHost = pluginHost;
-        _db = db;
         _bg = bg;
-        _state = state;
         _loc = loc;
 
         _subtitleLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
@@ -55,8 +58,7 @@ public sealed class PluginsPage : ContentPage
                     _subtitleLabel,
                     new BackgroundActivityBanner(_bg, _loc),
                     _statusLabel,
-                    _pluginList,
-                    _outputBox
+                    _pluginList
                 }
             }
         };
@@ -77,7 +79,7 @@ public sealed class PluginsPage : ContentPage
         FlowDirection = _loc.FlowDirection;
         Title = _loc["Nav_Plugins"];
         _titleLabel.Text = _loc["Plugins_Title"];
-        _subtitleLabel.Text = "Standalone core ships with zero plugins installed. Download only what you need.";
+        _subtitleLabel.Text = "Install only what you need. Enabled plugins appear automatically in Chat, Documents, and Settings.";
         RebuildList();
     }
 
@@ -101,42 +103,20 @@ public sealed class PluginsPage : ContentPage
                 ColumnSpacing = 8
             };
 
-            var nameLbl = new Label { Text = $"{catalogItem.IconGlyph}  {catalogItem.Name}", FontSize = 15, FontAttributes = FontAttributes.Bold };
+            var nameLbl = new Label { Text = $"{catalogItem.IconGlyph}  {catalogItem.Name}", FontSize = 15, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
             header.Add(nameLbl, 0, 0);
 
             if (isInstalled && installedEntry is not null)
             {
+                var controls = new HorizontalStackLayout { Spacing = 8, VerticalOptions = LayoutOptions.Center };
                 var toggle = new Switch { IsToggled = installedEntry.IsEnabled };
                 toggle.Toggled += async (_, e) =>
                 {
                     if (e.Value != installedEntry.IsEnabled)
                         await _pluginHost.SetEnabledAsync(installedEntry.Plugin.Manifest.Id, e.Value);
                 };
-                header.Add(toggle, 1, 0);
-            }
-            else
-            {
-                var installBtn = new Button { Text = "Install", FontSize = 12, Padding = new Thickness(12, 6) };
-                installBtn.Clicked += async (_, _) => await InstallPluginAsync(catalogItem);
-                header.Add(installBtn, 1, 0);
-            }
 
-            var descLbl = new Label { Text = catalogItem.Description, FontSize = 12 };
-            descLbl.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
-
-            var body = new VerticalStackLayout { Spacing = 6, Children = { header, descLbl } };
-
-            if (isInstalled && installedEntry is not null)
-            {
-                var btnRow = new HorizontalStackLayout { Spacing = 8 };
-                if (installedEntry.IsEnabled && installedEntry.Plugin is not IThemePlugin)
-                {
-                    var runBtn = new Button { Text = $"{_loc["Plugins_Run"]}", FontSize = 12, Padding = new Thickness(10, 6) };
-                    runBtn.Clicked += async (_, _) => await RunPluginAsync(installedEntry.Plugin);
-                    btnRow.Children.Add(runBtn);
-                }
-
-                var uninstallBtn = new Button { Text = "Uninstall", FontSize = 12, Padding = new Thickness(10, 6) };
+                var uninstallBtn = new Button { Text = "Uninstall", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
                 uninstallBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
                 uninstallBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
                 uninstallBtn.Clicked += async (_, _) =>
@@ -144,11 +124,26 @@ public sealed class PluginsPage : ContentPage
                     await _pluginHost.UninstallAsync(catalogItem.DllFileName);
                     _statusLabel.Text = $"Uninstalled {catalogItem.Name}.";
                 };
-                btnRow.Children.Add(uninstallBtn);
-                body.Children.Add(btnRow);
+
+                controls.Children.Add(toggle);
+                controls.Children.Add(uninstallBtn);
+                header.Add(controls, 1, 0);
+            }
+            else
+            {
+                var installBtn = new Button { Text = "Install", FontSize = 12, Padding = new Thickness(14, 6), CornerRadius = 8 };
+                installBtn.Clicked += async (_, _) => await InstallPluginAsync(catalogItem);
+                header.Add(installBtn, 1, 0);
             }
 
-            card.Content = body;
+            var descLbl = new Label { Text = catalogItem.Description, FontSize = 12 };
+            descLbl.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+
+            var hintText = IntegrationHints.TryGetValue(catalogItem.Id, out var h) ? h : "";
+            var hintLbl = new Label { Text = hintText, FontSize = 11, FontAttributes = FontAttributes.Italic };
+            hintLbl.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+
+            card.Content = new VerticalStackLayout { Spacing = 5, Children = { header, descLbl, hintLbl } };
             _pluginList.Children.Add(card);
         }
     }
@@ -170,79 +165,6 @@ public sealed class PluginsPage : ContentPage
             var friendly = FriendlyErrorHelper.FormatNetworkOrSearchError(ex);
             _statusLabel.Text = $"⚠️ {friendly}";
             await DisplayAlertAsync(_loc["Common_Error"], friendly, _loc["Common_Close"]);
-        }
-    }
-
-    private async Task RunPluginAsync(IMraPlugin plugin)
-    {
-        var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
-        var inputs = docs.Select(d => new PluginDocumentInput(d.Id, d.Title, d.Authors, d.Year,
-            string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText, d.Doi, d.SourceUrl)).ToList();
-
-        try
-        {
-            string output = "";
-            if (plugin is IAnalysisPlugin analysis)
-            {
-                var choice = await DisplayActionSheetAsync(analysis.Manifest.FallbackName, _loc["Common_Close"], null,
-                    analysis.Actions.Select(a => a.FallbackTitle).ToArray());
-                var action = analysis.Actions.FirstOrDefault(a => a.FallbackTitle == choice);
-                if (action is null) return;
-
-                var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
-                    (_, ct) => analysis.ExecuteAnalysisAsync(action.ActionId, inputs, ct: ct));
-                output = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}";
-            }
-            else if (plugin is IVisualizationPlugin viz)
-            {
-                var choice = await DisplayActionSheetAsync(viz.Manifest.FallbackName, _loc["Common_Close"], null,
-                    viz.DiagramTypes.Select(d => d.FallbackTitle).ToArray());
-                var diag = viz.DiagramTypes.FirstOrDefault(d => d.FallbackTitle == choice);
-                if (diag is null) return;
-
-                var res = await _bg.EnqueueAsync(diag.FallbackTitle, "Plugin",
-                    (_, ct) => viz.GenerateDiagramAsync(diag.ActionId, inputs, ct: ct));
-                output = res.Success ? $"```mermaid\n{res.DiagramCode}\n```" : $"⚠️ {res.ErrorMessage}";
-            }
-            else if (plugin is IMultiAiPlugin multiAi)
-            {
-                var profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
-                var targets = profiles.Take(3).Select(p => (p.Id, $"{p.Name} ({p.Model})")).ToList();
-                var prompt = await DisplayPromptAsync("Multi-AI Arena", "Enter prompt to run across your configured models:");
-                if (string.IsNullOrWhiteSpace(prompt)) return;
-
-                var res = await _bg.EnqueueAsync("Multi-AI Arena", "Plugin",
-                    (_, ct) => multiAi.QueryMultipleAsync(prompt, "Be concise and cite evidence.", targets, true, ct: ct));
-
-                output = string.Join("\n\n---\n\n", res.Responses.Select(r => $"### {r.DisplayName} ({r.Duration.TotalSeconds:F1}s)\n{(r.Success ? r.Content : r.ErrorMessage)}"));
-                if (!string.IsNullOrWhiteSpace(res.SynthesizedAnswer))
-                    output = $"## Consensus Synthesis\n{res.SynthesizedAnswer}\n\n---\n\n{output}";
-            }
-            else if (plugin is IResearchToolPlugin tool)
-            {
-                var choice = await DisplayActionSheetAsync(tool.Manifest.FallbackName, _loc["Common_Close"], null,
-                    tool.Tools.Select(t => t.FallbackTitle).ToArray());
-                var selected = tool.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
-                if (selected is null) return;
-
-                string? extraInput = null;
-                if (!selected.RequiresDocuments || selected.ActionId is "read_pdf" or "add_annotation")
-                    extraInput = await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
-
-                var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
-                    (_, ct) => tool.RunToolAsync(selected.ActionId, inputs, extraInput, ct));
-                output = res.Success ? res.ContentMarkdown : $"⚠️ {res.ErrorMessage}";
-
-                if (res.Success && selected.ActionId == "voice_brief")
-                    _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);
-            }
-
-            _outputBox.Text = output;
-            _outputBox.IsVisible = !string.IsNullOrWhiteSpace(output);
-        }
-        catch (Exception ex)
-        {
-            await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
     }
 }

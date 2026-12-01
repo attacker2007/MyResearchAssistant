@@ -5,47 +5,48 @@ using MRA.Core.Background;
 namespace MRA.App.Views;
 
 /// <summary>
-/// Throttled compact live banner showing concurrent background activities without causing UI redraw lag.
+/// Unobtrusive 1-line status pill that ONLY appears while background work is actively running
+/// and auto-hides the instant all tasks complete.
 /// </summary>
 public sealed class BackgroundActivityBanner : Border
 {
     private readonly IBackgroundActivityManager _bg;
-    private readonly LocalizationService _loc;
-    private readonly VerticalStackLayout _list = new() { Spacing = 6 };
-    private readonly Label _header = new() { FontAttributes = FontAttributes.Bold, FontSize = 13 };
-    private readonly Button _clearBtn = new() { FontSize = 11, Padding = new Thickness(8, 4) };
+    private readonly Label _statusLbl = new() { FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+    private readonly ActivityIndicator _spinner = new() { IsRunning = true, WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center };
+    private readonly Button _cancelBtn = new() { Text = "✕", FontSize = 11, Padding = new Thickness(8, 2), CornerRadius = 6 };
+    private string? _activeId;
     private int _refreshScheduled;
 
     public BackgroundActivityBanner(IBackgroundActivityManager bg, LocalizationService loc)
     {
         _bg = bg;
-        _loc = loc;
 
-        StrokeShape = new RoundRectangle { CornerRadius = 10 };
+        StrokeShape = new RoundRectangle { CornerRadius = 8 };
         StrokeThickness = 1;
-        Padding = new Thickness(12, 8);
+        Padding = new Thickness(10, 5);
         IsVisible = false;
         this.SetDynamicResource(BackgroundColorProperty, "SurfaceElevatedColor");
         this.SetDynamicResource(StrokeProperty, "BorderColor");
+        _statusLbl.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+        _cancelBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceColor");
+        _cancelBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
 
-        _clearBtn.Clicked += (_, _) => _bg.ClearFinished();
-
-        var topRow = new Grid
+        _cancelBtn.Clicked += (_, _) =>
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            if (!string.IsNullOrEmpty(_activeId)) _bg.Cancel(_activeId);
+        };
+
+        var row = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             ColumnSpacing = 8
         };
-        topRow.Add(_header, 0, 0);
-        topRow.Add(_clearBtn, 1, 0);
-
-        Content = new VerticalStackLayout
-        {
-            Spacing = 6,
-            Children = { topRow, _list }
-        };
+        row.Add(_spinner, 0, 0);
+        row.Add(_statusLbl, 1, 0);
+        row.Add(_cancelBtn, 2, 0);
+        Content = row;
 
         _bg.ActivitiesChanged += ScheduleRefresh;
-        _loc.PropertyChanged += (_, _) => ScheduleRefresh();
         RefreshNow();
     }
 
@@ -62,55 +63,18 @@ public sealed class BackgroundActivityBanner : Border
 
     private void RefreshNow()
     {
-        var items = _bg.GetActivities();
-        IsVisible = items.Count > 0;
-        if (!IsVisible) return;
-
-        _header.Text = $"{_loc["Bg_Activities"]} ({_bg.ActiveCount} active)";
-        _clearBtn.Text = _loc["Bg_Clear"];
-        _list.Children.Clear();
-
-        foreach (var act in items.Take(4))
+        var active = _bg.GetActivities().Where(a => a.IsActive).ToList();
+        IsVisible = active.Count > 0;
+        _spinner.IsRunning = IsVisible;
+        if (!IsVisible)
         {
-            var row = new Grid
-            {
-                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-                ColumnSpacing = 8
-            };
-
-            var info = new VerticalStackLayout { Spacing = 2 };
-            info.Children.Add(new Label
-            {
-                Text = $"{act.Title} — {act.StatusMessage}",
-                FontSize = 12,
-                LineBreakMode = LineBreakMode.TailTruncation
-            });
-
-            if (act.IsActive)
-            {
-                info.Children.Add(new ProgressBar
-                {
-                    Progress = act.Progress >= 0 ? act.Progress : 0.35,
-                    HeightRequest = 4
-                });
-            }
-
-            row.Add(info, 0, 0);
-
-            if (act.IsActive)
-            {
-                var cancelBtn = new Button
-                {
-                    Text = _loc["Bg_Cancel"],
-                    FontSize = 11,
-                    Padding = new Thickness(8, 4)
-                };
-                cancelBtn.SetDynamicResource(Button.BackgroundColorProperty, "ErrorColor");
-                cancelBtn.Clicked += (_, _) => _bg.Cancel(act.Id);
-                row.Add(cancelBtn, 1, 0);
-            }
-
-            _list.Children.Add(row);
+            _activeId = null;
+            return;
         }
+
+        var top = active[0];
+        _activeId = top.Id;
+        var extra = active.Count > 1 ? $" (+{active.Count - 1} more)" : "";
+        _statusLbl.Text = $"{top.Title}: {top.StatusMessage}{extra}";
     }
 }

@@ -6,7 +6,9 @@ using MRA.Core.Documents;
 using MRA.Core.Errors;
 using MRA.Core.Models;
 using MRA.Core.Online;
+using MRA.Core.Plugins;
 using MRA.Core.Storage;
+using MRA.PluginAbstractions;
 
 namespace MRA.App.Pages;
 
@@ -55,6 +57,7 @@ public sealed class DocumentsPage : ContentPage
     private readonly OfflineFolderService _folderService;
     private readonly OnlineResearchService _onlineService;
     private readonly IBackgroundActivityManager _bg;
+    private readonly PluginHost _plugins;
     private readonly AppStateService _state;
     private readonly LocalizationService _loc;
 
@@ -77,6 +80,7 @@ public sealed class DocumentsPage : ContentPage
     private readonly Button _attachSelectedBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _attachAllBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _deleteSelectedBtn = new() { Text = "Delete Selected", FontSize = 12, Padding = new Thickness(10, 6) };
+    private readonly Button _refManagerBtn = new() { Text = "📚 Ref Manager", FontSize = 12, Padding = new Thickness(10, 6), IsVisible = false };
     private readonly HorizontalStackLayout _foldersBar = new() { Spacing = 6 };
     private readonly CollectionView _previewList;
     private readonly CollectionView _offlineList;
@@ -104,6 +108,7 @@ public sealed class DocumentsPage : ContentPage
         OfflineFolderService folderService,
         OnlineResearchService onlineService,
         IBackgroundActivityManager bg,
+        PluginHost plugins,
         AppStateService state,
         LocalizationService loc)
     {
@@ -111,6 +116,7 @@ public sealed class DocumentsPage : ContentPage
         _folderService = folderService;
         _onlineService = onlineService;
         _bg = bg;
+        _plugins = plugins;
         _state = state;
         _loc = loc;
 
@@ -130,6 +136,7 @@ public sealed class DocumentsPage : ContentPage
         _attachSelectedBtn.Clicked += async (_, _) => await AttachSelectedOfflineAsync();
         _attachAllBtn.Clicked += async (_, _) => await AttachAllOfflineAsync();
         _deleteSelectedBtn.Clicked += async (_, _) => await DeleteSelectedOfflineAsync();
+        _refManagerBtn.Clicked += async (_, _) => await RunReferenceManagerAsync();
 
         var folderBar = new Grid
         {
@@ -147,7 +154,7 @@ public sealed class DocumentsPage : ContentPage
             Content = new HorizontalStackLayout
             {
                 Spacing = 6,
-                Children = { _importSelectedFilesBtn, _attachSelectedBtn, _attachAllBtn, _deleteSelectedBtn }
+                Children = { _importSelectedFilesBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
             }
         };
 
@@ -203,13 +210,28 @@ public sealed class DocumentsPage : ContentPage
                 sub.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
                 sub.SetBinding(Label.TextProperty, nameof(OfflineDocRow.Subtitle));
 
-                var openBtn = new Button { Text = "Open", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+                var openBtn = new Button { Text = "Read", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
                 openBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
                 openBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
                 openBtn.Clicked += async (s, _) =>
                 {
-                    if ((s as Button)?.BindingContext is OfflineDocRow r && !string.IsNullOrWhiteSpace(r.Doc.FilePath) && File.Exists(r.Doc.FilePath))
-                        await Launcher.Default.OpenAsync(new OpenFileRequest { File = new ReadOnlyFile(r.Doc.FilePath) });
+                    if ((s as Button)?.BindingContext is OfflineDocRow r)
+                    {
+                        var pdfPlugin = _plugins.GetEnabledCapabilities<IResearchToolPlugin>()
+                            .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.pdfreader");
+                        if (pdfPlugin is not null)
+                        {
+                            await Navigation.PushModalAsync(new PdfReaderModalPage(r.Doc, pdfPlugin));
+                        }
+                        else if (!string.IsNullOrWhiteSpace(r.Doc.FilePath) && File.Exists(r.Doc.FilePath))
+                        {
+                            await Launcher.Default.OpenAsync(new OpenFileRequest { File = new ReadOnlyFile(r.Doc.FilePath) });
+                        }
+                        else
+                        {
+                            await DisplayAlertAsync("Read Document", "Install the 'PDF Reader & Annotator' plugin in Plugins to read & annotate documents inside MRA.", _loc["Common_Close"]);
+                        }
+                    }
                 };
 
                 var delBtn = new Button { Text = "✕", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
@@ -307,6 +329,14 @@ public sealed class DocumentsPage : ContentPage
                 meta.SetBinding(Label.TextProperty, nameof(OnlinePaperRow.MetaLine));
 
                 var saveBtn = MakeSmallActionBtn("Docs_DownloadAttach", async r => await SaveAndAttachOnlineAsync(r.Paper));
+                var previewBtn = new Button { Text = "🌐 Preview", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+                previewBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+                previewBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+                previewBtn.Clicked += async (s, _) =>
+                {
+                    if ((s as Button)?.BindingContext is OnlinePaperRow r)
+                        await PreviewOnlinePaperAsync(r.Paper);
+                };
                 var refsBtn = MakeSmallActionBtn("Docs_References", async r => await LoadRelatedListAsync(r.Paper, "refs"));
                 var citesBtn = MakeSmallActionBtn("Docs_CitedBy", async r => await LoadRelatedListAsync(r.Paper, "cites"));
                 var relBtn = MakeSmallActionBtn("Docs_Related", async r => await LoadRelatedListAsync(r.Paper, "related"));
@@ -320,7 +350,7 @@ public sealed class DocumentsPage : ContentPage
                 var actions = new HorizontalStackLayout
                 {
                     Spacing = 6,
-                    Children = { saveBtn, refsBtn, citesBtn, relBtn, bibBtn }
+                    Children = { saveBtn, previewBtn, refsBtn, citesBtn, relBtn, bibBtn }
                 };
 
                 card.Content = new VerticalStackLayout { Spacing = 4, Children = { title, authors, meta, actions } };
@@ -371,8 +401,56 @@ public sealed class DocumentsPage : ContentPage
         Content = root;
 
         SwitchTab(offline: true);
+        _plugins.PluginsChanged += () => MainThread.BeginInvokeOnMainThread(RefreshPluginControls);
         _loc.PropertyChanged += (_, _) => MainThread.BeginInvokeOnMainThread(ApplyLocalization);
         ApplyLocalization();
+        RefreshPluginControls();
+    }
+
+    private void RefreshPluginControls()
+    {
+        _refManagerBtn.IsVisible = _plugins.IsEnabled("mra.plugin.refmanagers");
+    }
+
+    private async Task PreviewOnlinePaperAsync(OnlinePaperResult paper)
+    {
+        var url = OnlineResearchService.ResolveBestPdfUrl(paper) ?? paper.Url;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            await DisplayAlertAsync("Preview", "No webpage or PDF URL is available for this paper.", _loc["Common_Close"]);
+            return;
+        }
+
+        if (_plugins.IsEnabled("mra.plugin.webviewer"))
+        {
+            await Navigation.PushModalAsync(new WebPreviewModalPage(paper.Title, url, () => SaveAndAttachOnlineAsync(paper)));
+        }
+        else
+        {
+            var install = await DisplayAlertAsync("Webpage Renderer Plugin", "Install the 'Webpage Renderer & Preview' plugin in Plugins to preview papers inside MRA, or open in your browser now?", "Open Browser", "Cancel");
+            if (install) await Launcher.Default.OpenAsync(url);
+        }
+    }
+
+    private async Task RunReferenceManagerAsync()
+    {
+        var plugin = _plugins.GetEnabledCapabilities<IResearchToolPlugin>()
+            .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.refmanagers");
+        if (plugin is null) return;
+
+        var choice = await DisplayActionSheetAsync("Reference Managers", _loc["Common_Close"], null,
+            plugin.Tools.Select(t => t.FallbackTitle).ToArray());
+        var selected = plugin.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
+        if (selected is null) return;
+
+        var input = selected.ActionId == "zotero_local"
+            ? null
+            : await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
+
+        var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
+            (_, ct) => plugin.RunToolAsync(selected.ActionId, [], input, ct));
+
+        await DisplayAlertAsync(res.Title, res.Success ? res.ContentMarkdown : (res.ErrorMessage ?? "Failed"), _loc["Common_Close"]);
     }
 
     private Button MakeSmallActionBtn(string locKey, Func<OnlinePaperRow, Task> handler)

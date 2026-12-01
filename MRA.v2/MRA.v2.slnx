@@ -7,6 +7,7 @@
     <Project Path="Plugins/MRA.Plugin.ReferenceManagers/MRA.Plugin.ReferenceManagers.csproj" />
     <Project Path="Plugins/MRA.Plugin.ResearchTools/MRA.Plugin.ResearchTools.csproj" />
     <Project Path="Plugins/MRA.Plugin.Themes/MRA.Plugin.Themes.csproj" />
+    <Project Path="Plugins/MRA.Plugin.WebViewer/MRA.Plugin.WebViewer.csproj" />
   </Folder>
   <Project Path="MRA.App/MRA.App.csproj" />
   <Project Path="MRA.Core.Tests/MRA.Core.Tests.csproj" />

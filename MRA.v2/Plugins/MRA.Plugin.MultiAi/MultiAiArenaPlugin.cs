@@ -14,11 +14,12 @@ public sealed class MultiAiArenaPlugin : IMultiAiPlugin
         DescriptionKey: "Plugin_MultiAi_Desc",
         FallbackName: "Multi-AI Arena & Ensemble",
         FallbackDescription: "Query multiple local and online AI models in parallel, compare answers side-by-side, and synthesize a consensus response.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.MultiAi,
-        IconGlyph: "🤖",
-        IsBuiltIn: true,
-        RequiresNetwork: false
+        IconGlyph: "⊞",
+        IsBuiltIn: false,
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.ChatToolbar
     );
 
     public Task InitializeAsync(IPluginContext context, CancellationToken ct = default)

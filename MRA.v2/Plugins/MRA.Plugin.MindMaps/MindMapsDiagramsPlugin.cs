@@ -14,11 +14,12 @@ public sealed class MindMapsDiagramsPlugin : IVisualizationPlugin
         DescriptionKey: "Plugin_MindMaps_Desc",
         FallbackName: "Mind Maps & Diagrams",
         FallbackDescription: "Generate Mermaid mind maps, methodology flowcharts, concept graphs, and research timelines from documents or prompts.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.Visualization,
-        IconGlyph: "🕸️",
+        IconGlyph: "❖",
         IsBuiltIn: false,
-        RequiresNetwork: false
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.ChatToolbar
     );
 
     public IReadOnlyList<PluginActionDescriptor> DiagramTypes { get; } =

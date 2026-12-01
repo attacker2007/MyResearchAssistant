@@ -555,3 +555,180 @@ public sealed class AttachDocumentsModalPage : ContentPage
         RebuildLists();
     }
 }
+
+/// <summary>
+/// Universal Sign-In and Configuration modal for any current or future plugin
+/// implementing <see cref="IConfigurablePlugin"/> (e.g., Zotero Web, Mendeley, Notion, Obsidian).
+/// </summary>
+public sealed class PluginConfigModalPage : ContentPage
+{
+    private readonly IConfigurablePlugin _plugin;
+    private readonly Func<string, Task<string?>> _getSetting;
+    private readonly Func<string, string, Task> _setSetting;
+    private readonly Action? _onSaved;
+    private readonly Dictionary<string, Entry> _entries = new();
+    private readonly Label _statusLbl = new() { FontSize = 12, FontAttributes = FontAttributes.Bold };
+
+    public PluginConfigModalPage(
+        IConfigurablePlugin plugin,
+        Func<string, Task<string?>> getSetting,
+        Func<string, string, Task> setSetting,
+        Action? onSaved = null)
+    {
+        _plugin = plugin;
+        _getSetting = getSetting;
+        _setSetting = setSetting;
+        _onSaved = onSaved;
+        Title = plugin.ConfigurationTitle;
+
+        var titleLbl = new Label { Text = $"{plugin.Manifest.IconGlyph}  {plugin.ConfigurationTitle}", FontSize = 16, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
+        var closeBtn = new Button { Text = "Close", FontSize = 12, Padding = new Thickness(10, 5), CornerRadius = 8 };
+        closeBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        closeBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+        var topBar = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 8
+        };
+        topBar.Add(titleLbl, 0, 0);
+        topBar.Add(closeBtn, 1, 0);
+
+        var fieldsStack = new VerticalStackLayout { Spacing = 12 };
+
+        if (!string.IsNullOrWhiteSpace(plugin.ConfigurationSubtitle))
+        {
+            var sub = new Label { Text = plugin.ConfigurationSubtitle, FontSize = 12.5 };
+            sub.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+            fieldsStack.Children.Add(sub);
+        }
+
+        var statusCard = new Border { StrokeShape = new RoundRectangle { CornerRadius = 8 }, StrokeThickness = 1, Padding = new Thickness(10, 7), Content = _statusLbl };
+        statusCard.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceElevatedColor");
+        statusCard.SetDynamicResource(Border.StrokeProperty, "BorderColor");
+        fieldsStack.Children.Add(statusCard);
+
+        foreach (var field in plugin.SettingFields)
+        {
+            var fieldBox = new VerticalStackLayout { Spacing = 4 };
+            var labelRow = new Grid
+            {
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+                ColumnSpacing = 8
+            };
+            labelRow.Add(new Label { Text = field.Label, FontSize = 13, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center }, 0, 0);
+
+            if (!string.IsNullOrWhiteSpace(field.HelpUrl))
+            {
+                var helpUrl = field.HelpUrl;
+                var linkBtn = new Button { Text = "Get Key / Sign In ↗", FontSize = 11, Padding = new Thickness(8, 3), CornerRadius = 6 };
+                linkBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+                linkBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+                linkBtn.Clicked += async (_, _) => await Launcher.Default.OpenAsync(helpUrl);
+                labelRow.Add(linkBtn, 1, 0);
+            }
+            fieldBox.Children.Add(labelRow);
+
+            var entry = new Entry
+            {
+                Placeholder = field.Placeholder,
+                IsPassword = field.IsSecret
+            };
+            _entries[field.Key] = entry;
+
+            if (field.IsSecret)
+            {
+                var inputRow = new Grid
+                {
+                    ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+                    ColumnSpacing = 6
+                };
+                var toggleVis = new Button { Text = "Show", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+                toggleVis.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+                toggleVis.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+                toggleVis.Clicked += (_, _) =>
+                {
+                    entry.IsPassword = !entry.IsPassword;
+                    toggleVis.Text = entry.IsPassword ? "Show" : "Hide";
+                };
+                inputRow.Add(entry, 0, 0);
+                inputRow.Add(toggleVis, 1, 0);
+                fieldBox.Children.Add(inputRow);
+            }
+            else
+            {
+                fieldBox.Children.Add(entry);
+            }
+
+            if (!string.IsNullOrWhiteSpace(field.HelpText))
+            {
+                var helpLbl = new Label { Text = field.HelpText, FontSize = 11 };
+                helpLbl.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+                fieldBox.Children.Add(helpLbl);
+            }
+
+            fieldsStack.Children.Add(fieldBox);
+        }
+
+        var saveBtn = new Button { Text = "Save & Connect", FontSize = 13, Padding = new Thickness(14, 8), CornerRadius = 8 };
+        saveBtn.Clicked += async (_, _) =>
+        {
+            foreach (var kv in _entries)
+                await _setSetting(kv.Key, kv.Value.Text?.Trim() ?? "");
+            await RefreshStatusAsync();
+            _onSaved?.Invoke();
+            await Navigation.PopModalAsync();
+        };
+
+        var signOutBtn = new Button { Text = "Sign Out / Clear", FontSize = 12, Padding = new Thickness(12, 8), CornerRadius = 8 };
+        signOutBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        signOutBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
+        signOutBtn.Clicked += async (_, _) =>
+        {
+            foreach (var kv in _entries)
+            {
+                kv.Value.Text = "";
+                await _setSetting(kv.Key, "");
+            }
+            await RefreshStatusAsync();
+            _onSaved?.Invoke();
+        };
+
+        var actionsRow = new HorizontalStackLayout { Spacing = 8, Margin = new Thickness(0, 8, 0, 0), Children = { saveBtn, signOutBtn } };
+        fieldsStack.Children.Add(actionsRow);
+
+        var root = new Grid
+        {
+            Padding = new Thickness(16),
+            RowSpacing = 12,
+            RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)]
+        };
+        root.Add(topBar, 0, 0);
+        root.Add(new ScrollView { Content = fieldsStack }, 0, 1);
+        Content = root;
+
+        _ = LoadExistingAsync();
+    }
+
+    private async Task LoadExistingAsync()
+    {
+        foreach (var field in _plugin.SettingFields)
+        {
+            var val = await _getSetting(field.Key);
+            if (!string.IsNullOrEmpty(val) && _entries.TryGetValue(field.Key, out var entry))
+                MainThread.BeginInvokeOnMainThread(() => entry.Text = val);
+        }
+        await RefreshStatusAsync();
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        var (connected, text) = await _plugin.GetConnectionStatusAsync();
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            _statusLbl.Text = connected ? $"● {text}" : $"○ {text}";
+            _statusLbl.SetDynamicResource(Label.TextColorProperty, connected ? "SuccessColor" : "TextSecondaryColor");
+        });
+    }
+}

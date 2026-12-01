@@ -9,6 +9,25 @@ public enum PluginCategory
     ResearchTool
 }
 
+public enum PluginIntegrationSlot
+{
+    ChatToolbar,
+    DocumentsToolbar,
+    DocumentCardAction,
+    ThemeProvider,
+    SettingsAndTools
+}
+
+public sealed record PluginSettingField(
+    string Key,
+    string Label,
+    string Placeholder = "",
+    bool IsSecret = false,
+    string? HelpText = null,
+    string? HelpUrl = null,
+    string? DefaultValue = null
+);
+
 public sealed record PluginManifest(
     string Id,
     string NameKey,
@@ -20,8 +39,29 @@ public sealed record PluginManifest(
     string Author = "MRA",
     string IconGlyph = "⚡",
     bool IsBuiltIn = true,
-    bool RequiresNetwork = false
-);
+    bool RequiresNetwork = false,
+    PluginIntegrationSlot PrimarySlot = PluginIntegrationSlot.ChatToolbar
+)
+{
+    // Binary backward-compatible constructor for v2.0–v2.6 plugin DLLs
+    public PluginManifest(
+        string Id,
+        string NameKey,
+        string DescriptionKey,
+        string FallbackName,
+        string FallbackDescription,
+        string Version,
+        PluginCategory Category,
+        string Author,
+        string IconGlyph,
+        bool IsBuiltIn,
+        bool RequiresNetwork)
+        : this(Id, NameKey, DescriptionKey, FallbackName, FallbackDescription, Version, Category,
+            Author, IconGlyph, IsBuiltIn, RequiresNetwork,
+            Category == PluginCategory.Theme ? PluginIntegrationSlot.ThemeProvider : PluginIntegrationSlot.ChatToolbar)
+    {
+    }
+}
 
 public sealed record PluginActionDescriptor(
     string ActionId,

@@ -10,11 +10,12 @@ public sealed class ThemesPlugin : IThemePlugin
         DescriptionKey: "Plugin_Themes_Desc",
         FallbackName: "Extra Themes Pack",
         FallbackDescription: "Adds curated reading and research palettes: Sepia Academic, Midnight OLED, Solarized Paper, Forest Focus, and High Contrast.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.Theme,
-        IconGlyph: "🎨",
-        IsBuiltIn: true,
-        RequiresNetwork: false
+        IconGlyph: "◐",
+        IsBuiltIn: false,
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.ThemeProvider
     );
 
     public Task InitializeAsync(IPluginContext context, CancellationToken ct = default) => Task.CompletedTask;

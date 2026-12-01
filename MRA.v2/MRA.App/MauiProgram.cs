@@ -24,6 +24,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<LocalizationService>();
         builder.Services.AddSingleton<ThemeService>();
         builder.Services.AddSingleton<AppStateService>();
+        builder.Services.AddSingleton<NaturalTtsService>();
 
         builder.Services.AddSingleton<ChatPage>();
         builder.Services.AddSingleton<DocumentsPage>();

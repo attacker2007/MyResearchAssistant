@@ -535,14 +535,60 @@ public sealed class DocumentsPage : ContentPage
             .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.refmanagers");
         if (plugin is null) return;
 
-        var choice = await DisplayActionSheetAsync("Reference Managers", _loc["Common_Close"], null,
-            plugin.Tools.Select(t => t.FallbackTitle).ToArray());
+        var options = plugin.Tools.Select(t => t.FallbackTitle).ToList();
+        if (plugin is IConfigurablePlugin)
+            options.Add("Manage Accounts / Sign In...");
+
+        var choice = await DisplayActionSheetAsync("Reference Managers", _loc["Common_Close"], null, options.ToArray());
+        if (string.IsNullOrWhiteSpace(choice) || choice == _loc["Common_Close"]) return;
+
+        if (choice == "Manage Accounts / Sign In..." && plugin is IConfigurablePlugin cfgOnly)
+        {
+            await Navigation.PushModalAsync(new PluginConfigModalPage(
+                cfgOnly,
+                key => _plugins.GetPluginSettingAsync(cfgOnly.Manifest.Id, key),
+                (key, val) => _plugins.SetPluginSettingAsync(cfgOnly.Manifest.Id, key, val)));
+            return;
+        }
+
         var selected = plugin.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
         if (selected is null) return;
 
-        var input = selected.ActionId == "zotero_local"
-            ? null
-            : await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
+        string? input = null;
+
+        // Integrated Sign-In check for Zotero Web / Mendeley (no cryptic userId|apiKey popup!)
+        if (selected.ActionId == "zotero_web" && plugin is IConfigurablePlugin cfgZ)
+        {
+            var zUser = await _plugins.GetPluginSettingAsync(plugin.Manifest.Id, "zotero_user_id");
+            var zKey = await _plugins.GetPluginSettingAsync(plugin.Manifest.Id, "zotero_api_key");
+            if (string.IsNullOrWhiteSpace(zUser) || string.IsNullOrWhiteSpace(zKey))
+            {
+                await Navigation.PushModalAsync(new PluginConfigModalPage(
+                    cfgZ,
+                    key => _plugins.GetPluginSettingAsync(cfgZ.Manifest.Id, key),
+                    (key, val) => _plugins.SetPluginSettingAsync(cfgZ.Manifest.Id, key, val)));
+                return;
+            }
+        }
+        else if (selected.ActionId == "mendeley_web" && plugin is IConfigurablePlugin cfgM)
+        {
+            var mToken = await _plugins.GetPluginSettingAsync(plugin.Manifest.Id, "mendeley_token");
+            if (string.IsNullOrWhiteSpace(mToken))
+            {
+                await Navigation.PushModalAsync(new PluginConfigModalPage(
+                    cfgM,
+                    key => _plugins.GetPluginSettingAsync(cfgM.Manifest.Id, key),
+                    (key, val) => _plugins.SetPluginSettingAsync(cfgM.Manifest.Id, key, val)));
+                return;
+            }
+        }
+        else if (selected.ActionId == "parse_bib_ris")
+        {
+            // Native file picker instead of asking user to type a path
+            var picked = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Select BibTeX (.bib) or RIS (.ris) file" });
+            if (picked is null) return;
+            input = picked.FullPath;
+        }
 
         var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
             (_, ct) => plugin.RunToolAsync(selected.ActionId, [], input, ct));

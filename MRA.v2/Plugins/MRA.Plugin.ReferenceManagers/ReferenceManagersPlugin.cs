@@ -20,7 +20,7 @@ public sealed record ReferenceItem(
 /// Standalone downloadable plugin connecting MRA to Zotero (Local API & Web API),
 /// Mendeley (Web API), and universal BibTeX (.bib) / RIS (.ris) libraries.
 /// </summary>
-public sealed class ReferenceManagersPlugin : IResearchToolPlugin
+public sealed class ReferenceManagersPlugin : IResearchToolPlugin, IConfigurablePlugin
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private IPluginContext? _context;
@@ -30,24 +30,58 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
         NameKey: "Plugin_RefManagers_Name",
         DescriptionKey: "Plugin_RefManagers_Desc",
         FallbackName: "Reference Managers (Zotero / Mendeley / BibTeX)",
-        FallbackDescription: "Sync items from Zotero (Local API or Web API), Mendeley Web API, or parse .bib / .ris libraries.",
-        Version: "2.6.0",
+        FallbackDescription: "Sync items from Zotero (Local API or Web API), Mendeley Web API, or import .bib / .ris libraries.",
+        Version: "2.7.0",
         Category: PluginCategory.ResearchTool,
-        IconGlyph: "📚",
+        IconGlyph: "▤",
         IsBuiltIn: false,
-        RequiresNetwork: false
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.DocumentsToolbar
     );
+
+    public string ConfigurationTitle => "Reference Manager Accounts";
+    public string ConfigurationSubtitle => "Sign in once to sync your Zotero Web or Mendeley library with one click. Local Zotero Desktop and .bib/.ris imports do not require signing in.";
+
+    public IReadOnlyList<PluginSettingField> SettingFields { get; } =
+    [
+        new("zotero_user_id", "Zotero User ID", "e.g. 1234567", IsSecret: false,
+            HelpText: "Find your numeric User ID at the top of zotero.org/settings/keys.",
+            HelpUrl: "https://www.zotero.org/settings/keys"),
+        new("zotero_api_key", "Zotero API Key", "Paste your Zotero private API key", IsSecret: true,
+            HelpText: "Create a private key with 'Allow library access' enabled.",
+            HelpUrl: "https://www.zotero.org/settings/keys/new"),
+        new("mendeley_token", "Mendeley OAuth Token (Optional)", "Paste Mendeley Bearer token", IsSecret: true,
+            HelpText: "Optional — or export .bib / .ris from Mendeley Desktop and import locally.")
+    ];
+
+    public async Task<(bool IsConnected, string StatusText)> GetConnectionStatusAsync(CancellationToken ct = default)
+    {
+        if (_context is null) return (false, "Not initialized");
+        var zUser = await _context.GetSettingAsync(Manifest.Id, "zotero_user_id", ct);
+        var zKey = await _context.GetSettingAsync(Manifest.Id, "zotero_api_key", ct);
+        var mToken = await _context.GetSettingAsync(Manifest.Id, "mendeley_token", ct);
+
+        var connected = new List<string>();
+        if (!string.IsNullOrWhiteSpace(zUser) && !string.IsNullOrWhiteSpace(zKey))
+            connected.Add($"Zotero (#{zUser.Trim()})");
+        if (!string.IsNullOrWhiteSpace(mToken))
+            connected.Add("Mendeley");
+
+        return connected.Count > 0
+            ? (true, $"Connected: {string.Join(", ", connected)}")
+            : (false, "Not signed in (Local Zotero & .bib/.ris work offline)");
+    }
 
     public IReadOnlyList<PluginActionDescriptor> Tools { get; } =
     [
-        new("zotero_web", "Ref_ZoteroWeb_Title", "Fetch Zotero Web Library", "Ref_ZoteroWeb_Desc",
-            "Connect to Zotero Web API using `userId|apiKey`.", "📘", false),
-        new("zotero_local", "Ref_ZoteroLocal_Title", "Fetch Local Zotero Desktop", "Ref_ZoteroLocal_Desc",
-            "Connect to running Zotero Desktop local API (http://localhost:23119).", "💻", false),
-        new("mendeley_web", "Ref_Mendeley_Title", "Fetch Mendeley Library", "Ref_Mendeley_Desc",
-            "Connect to Mendeley API using your OAuth Bearer token.", "📕", false),
+        new("zotero_web", "Ref_ZoteroWeb_Title", "Sync Zotero Web Library", "Ref_ZoteroWeb_Desc",
+            "Sync papers from your signed-in Zotero Web account.", "▤", false),
+        new("zotero_local", "Ref_ZoteroLocal_Title", "Sync Local Zotero Desktop", "Ref_ZoteroLocal_Desc",
+            "Connect to running Zotero Desktop local API (http://localhost:23119).", "▤", false),
+        new("mendeley_web", "Ref_Mendeley_Title", "Sync Mendeley Web Library", "Ref_Mendeley_Desc",
+            "Sync papers from your signed-in Mendeley account.", "▤", false),
         new("parse_bib_ris", "Ref_BibRis_Title", "Import BibTeX (.bib) / RIS (.ris)", "Ref_BibRis_Desc",
-            "Parse a local .bib or .ris file path (or pasted BibTeX/RIS text) from Zotero, Mendeley, or EndNote.", "📄", false)
+            "Import a .bib or .ris file exported from Zotero, Mendeley, or EndNote.", "▤", false)
     ];
 
     public Task InitializeAsync(IPluginContext context, CancellationToken ct = default) { _context = context; return Task.CompletedTask; }
@@ -79,20 +113,42 @@ public sealed class ReferenceManagersPlugin : IResearchToolPlugin
 
     private async Task<PluginExecutionResult> FetchZoteroWebAsync(string? input, CancellationToken ct)
     {
+        string? userId = null;
+        string? apiKey = null;
+
         var raw = input?.Trim();
-        if (string.IsNullOrWhiteSpace(raw) && _context is not null)
-            raw = await _context.GetSettingAsync(Manifest.Id, "zotero_web_creds", ct);
+        if (!string.IsNullOrWhiteSpace(raw) && raw.Contains('|'))
+        {
+            var parts = raw.Split('|', 2);
+            userId = parts[0].Trim();
+            apiKey = parts[1].Trim();
+            if (_context is not null)
+            {
+                await _context.SetSettingAsync(Manifest.Id, "zotero_user_id", userId, ct);
+                await _context.SetSettingAsync(Manifest.Id, "zotero_api_key", apiKey, ct);
+            }
+        }
+        else if (_context is not null)
+        {
+            userId = (await _context.GetSettingAsync(Manifest.Id, "zotero_user_id", ct))?.Trim();
+            apiKey = (await _context.GetSettingAsync(Manifest.Id, "zotero_api_key", ct))?.Trim();
 
-        if (string.IsNullOrWhiteSpace(raw) || !raw.Contains('|'))
+            // Backward compatibility with legacy combined zotero_web_creds
+            if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(apiKey))
+            {
+                var legacy = await _context.GetSettingAsync(Manifest.Id, "zotero_web_creds", ct);
+                if (!string.IsNullOrWhiteSpace(legacy) && legacy.Contains('|'))
+                {
+                    var parts = legacy.Split('|', 2);
+                    userId = parts[0].Trim();
+                    apiKey = parts[1].Trim();
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(apiKey))
             return new PluginExecutionResult(false, "Zotero Web API", "",
-                "Enter Zotero credentials as `userId|apiKey` (get both at https://www.zotero.org/settings/keys).");
-
-        var parts = raw.Split('|', 2);
-        var userId = parts[0].Trim();
-        var apiKey = parts[1].Trim();
-
-        if (_context is not null)
-            await _context.SetSettingAsync(Manifest.Id, "zotero_web_creds", raw, ct);
+                "Please sign in to Zotero Web first (tap 'Sign In / Configure' to enter your User ID and API Key from zotero.org/settings/keys).");
 
         var allItems = new List<ReferenceItem>();
         for (int start = 0; start < 200; start += 100)

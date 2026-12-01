@@ -35,6 +35,8 @@ public sealed class ChatPage : ContentPage
     private readonly ThemeService _theme;
     private readonly AppStateService _state;
     private readonly LocalizationService _loc;
+    private readonly NaturalTtsService _tts;
+    private readonly TtsPlayerBar _ttsBar;
 
     private readonly List<FormattedChatMessageRow> _messages = [];
     private readonly Picker _sessionPicker = new() { VerticalOptions = LayoutOptions.Center };
@@ -69,7 +71,8 @@ public sealed class ChatPage : ContentPage
         PluginHost plugins,
         ThemeService theme,
         AppStateService state,
-        LocalizationService loc)
+        LocalizationService loc,
+        NaturalTtsService tts)
     {
         _db = db;
         _ai = ai;
@@ -80,6 +83,8 @@ public sealed class ChatPage : ContentPage
         _theme = theme;
         _state = state;
         _loc = loc;
+        _tts = tts;
+        _ttsBar = new TtsPlayerBar(_tts, PickTtsVoiceAsync);
 
         _emptyStateLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
         _attachDocsBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
@@ -182,6 +187,7 @@ public sealed class ChatPage : ContentPage
                 new RowDefinition(GridLength.Auto), // Attached docs
                 new RowDefinition(GridLength.Auto), // Analysis + active plugins
                 new RowDefinition(GridLength.Star), // Spacious messages viewport
+                new RowDefinition(GridLength.Auto), // Natural TTS Mini Player (auto-hides when stopped)
                 new RowDefinition(GridLength.Auto)  // Composer
             ]
         };
@@ -207,7 +213,8 @@ public sealed class ChatPage : ContentPage
         root.Add(attachmentsScroll, 0, 2);
         root.Add(analysisScroll, 0, 3);
         root.Add(_messagesScroll, 0, 4);
-        root.Add(composer, 0, 5);
+        root.Add(_ttsBar, 0, 5);
+        root.Add(composer, 0, 6);
 
         Content = root;
 
@@ -249,15 +256,20 @@ public sealed class ChatPage : ContentPage
         AddAnalysisChip(_loc["Analysis_Glossary"], BasicAnalysisKind.GlossaryAndTerms);
         AddAnalysisChip(_loc["Analysis_Citations"], BasicAnalysisKind.CitationExtraction);
 
-        // Strictly show plugin actions ONLY when installed & enabled
+        // Dynamically show all installed & enabled Chat-slot plugins (supports current & future plugins automatically!)
         if (_plugins.GetEnabledCapabilities<IVisualizationPlugin>().Count > 0)
             AddPluginToolbarChip("❖ Diagram", RunDiagramPluginAsync);
         if (_plugins.GetEnabledCapabilities<IAnalysisPlugin>().Count > 0)
             AddPluginToolbarChip("◈ Deep Analysis", RunDeepAnalysisPluginAsync);
         if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
             AddPluginToolbarChip("⊞ Multi-AI", RunMultiAiPluginAsync);
-        if (_plugins.GetEnabledCapabilities<IResearchToolPlugin>().Any(p => p.Manifest.Id == "mra.plugin.researchtools"))
-            AddPluginToolbarChip("✦ Tools", RunResearchToolsPluginAsync);
+        foreach (var toolPlugin in _plugins.GetEnabledCapabilities<IResearchToolPlugin>()
+                     .Where(p => p.Manifest.PrimarySlot == PluginIntegrationSlot.ChatToolbar))
+        {
+            var captured = toolPlugin;
+            var shortName = captured.Manifest.Id == "mra.plugin.researchtools" ? "Tools" : captured.Manifest.FallbackName;
+            AddPluginToolbarChip($"{captured.Manifest.IconGlyph} {shortName}", () => RunChatToolPluginAsync(captured));
+        }
     }
 
     private void AddAnalysisChip(string label, BasicAnalysisKind kind)
@@ -387,14 +399,40 @@ public sealed class ChatPage : ContentPage
         card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
         card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
 
-        var roleLabel = new Label { Text = row.RoleLabel, FontSize = 11, FontAttributes = FontAttributes.Bold };
+        var roleLabel = new Label { Text = row.RoleLabel, FontSize = 11, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
         roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+
+        View headerView = roleLabel;
+        if (row.Message.Role.StartsWith("assistant", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(row.Message.Content))
+        {
+            var listenBtn = new Button
+            {
+                Text = "▶ Listen",
+                FontSize = 10.5,
+                Padding = new Thickness(8, 2),
+                CornerRadius = 6
+            };
+            listenBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+            listenBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+            var msgText = row.Message.Content;
+            var msgRole = row.RoleLabel;
+            listenBtn.Clicked += async (_, _) => await _tts.SpeakAsync(msgText, msgRole);
+
+            var hdrGrid = new Grid
+            {
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+                ColumnSpacing = 8
+            };
+            hdrGrid.Add(roleLabel, 0, 0);
+            hdrGrid.Add(listenBtn, 1, 0);
+            headerView = hdrGrid;
+        }
 
         var primary = Color.FromArgb(_theme.CurrentTheme.Primary);
         var accent = Color.FromArgb(_theme.CurrentTheme.Accent);
         var richContent = MarkdownLatexFormatter.BuildRichContentView(row.Message.Content, primary, accent);
 
-        card.Content = new VerticalStackLayout { Spacing = 6, Children = { roleLabel, richContent } };
+        card.Content = new VerticalStackLayout { Spacing = 6, Children = { headerView, richContent } };
         _messagesStack.Children.Add(card);
         _loadedMessageCount = _messages.Count;
         _ = ScrollToBottomAsync();
@@ -688,11 +726,25 @@ public sealed class ChatPage : ContentPage
         }
     }
 
-    private async Task RunResearchToolsPluginAsync()
+    private async Task PickTtsVoiceAsync()
     {
-        var tool = _plugins.GetEnabledCapabilities<IResearchToolPlugin>().FirstOrDefault(p => p.Manifest.Id == "mra.plugin.researchtools");
-        if (tool is null) return;
-        var choice = await DisplayActionSheetAsync("Research Tools", _loc["Common_Close"], null,
+        var voices = await _tts.GetAvailableVoicesAsync();
+        if (voices.Count == 0)
+        {
+            await DisplayAlertAsync("TTS Voice", "No additional voices were reported by your operating system.", _loc["Common_Close"]);
+            return;
+        }
+
+        var top = voices.Take(15).ToList();
+        var labels = top.Select(v => $"{v.Name} ({v.Language})").ToArray();
+        var choice = await DisplayActionSheetAsync("Select Natural Voice", _loc["Common_Close"], null, labels);
+        var idx = Array.IndexOf(labels, choice);
+        if (idx >= 0) _tts.SelectVoice(top[idx]);
+    }
+
+    private async Task RunChatToolPluginAsync(IResearchToolPlugin tool)
+    {
+        var choice = await DisplayActionSheetAsync(tool.Manifest.FallbackName, _loc["Common_Close"], null,
             tool.Tools.Select(t => t.FallbackTitle).ToArray());
         var selected = tool.Tools.FirstOrDefault(t => t.FallbackTitle == choice);
         if (selected is null) return;
@@ -713,7 +765,7 @@ public sealed class ChatPage : ContentPage
             AppendMessageCard(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
             if (res.Success && (selected.ActionId is "voice_brief" or "podcast_debate"))
-                _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);
+                await _tts.SpeakAsync(res.ContentMarkdown, selected.FallbackTitle);
         }
         catch (Exception ex)
         {

@@ -15,11 +15,12 @@ public sealed class ResearchCompanionPlugin : IResearchToolPlugin
         DescriptionKey: "Plugin_ResearchTools_Desc",
         FallbackName: "Research Companion Pack",
         FallbackDescription: "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, and 2-Minute Voice Briefs.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.ResearchTool,
-        IconGlyph: "🧪",
+        IconGlyph: "✦",
         IsBuiltIn: false,
-        RequiresNetwork: false
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.ChatToolbar
     );
 
     public IReadOnlyList<PluginActionDescriptor> Tools { get; } =

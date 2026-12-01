@@ -4,16 +4,19 @@ using MRA.App.Views;
 using MRA.Core.Background;
 using MRA.Core.Errors;
 using MRA.Core.Plugins;
+using MRA.Core.Storage;
+using MRA.PluginAbstractions;
 
 namespace MRA.App.Pages;
 
 /// <summary>
 /// Clean Plugin Marketplace and Manager with version tracking, resource impact notices,
-/// and clear How-to-use instructions for every plugin.
+/// unified Sign-In / Configuration for IConfigurablePlugin, and one-click Open integration.
 /// </summary>
 public sealed class PluginsPage : ContentPage
 {
     private readonly PluginHost _pluginHost;
+    private readonly MraDatabase _db;
     private readonly IBackgroundActivityManager _bg;
     private readonly LocalizationService _loc;
 
@@ -26,10 +29,12 @@ public sealed class PluginsPage : ContentPage
 
     public PluginsPage(
         PluginHost pluginHost,
+        MraDatabase db,
         IBackgroundActivityManager bg,
         LocalizationService loc)
     {
         _pluginHost = pluginHost;
+        _db = db;
         _bg = bg;
         _loc = loc;
 
@@ -167,9 +172,97 @@ public sealed class PluginsPage : ContentPage
             };
             metaLbl.SetDynamicResource(Label.TextColorProperty, "AccentColor");
 
-            card.Content = new VerticalStackLayout { Spacing = 4, Children = { header, descLbl, metaLbl } };
+            var cardBody = new VerticalStackLayout { Spacing = 4, Children = { header, descLbl, metaLbl } };
+
+            if (isInstalled && installedEntry is not null && installedEntry.IsEnabled)
+            {
+                var actionRow = new HorizontalStackLayout { Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
+
+                var openBtn = new Button { Text = "Open →", FontSize = 11.5, Padding = new Thickness(10, 4), CornerRadius = 6, BorderWidth = 1 };
+                openBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+                openBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+                openBtn.SetDynamicResource(Button.BorderColorProperty, "BorderColor");
+                openBtn.Clicked += async (_, _) => await OpenPluginAsync(installedEntry.Plugin);
+                actionRow.Children.Add(openBtn);
+
+                if (installedEntry.Plugin is IConfigurablePlugin cfgPlugin)
+                {
+                    var cfgBtn = new Button { Text = "Sign In / Configure", FontSize = 11.5, Padding = new Thickness(10, 4), CornerRadius = 6 };
+                    cfgBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+                    cfgBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+                    cfgBtn.Clicked += async (_, _) => await OpenPluginConfigAsync(cfgPlugin);
+                    actionRow.Children.Add(cfgBtn);
+
+                    var connBadge = new Label { FontSize = 11, VerticalOptions = LayoutOptions.Center };
+                    connBadge.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+                    actionRow.Children.Add(connBadge);
+
+                    _ = Task.Run(async () =>
+                    {
+                        var (connected, statusText) = await cfgPlugin.GetConnectionStatusAsync();
+                        MainThread.BeginInvokeOnMainThread(() =>
+                        {
+                            connBadge.Text = connected ? $"● {statusText}" : $"○ {statusText}";
+                            connBadge.SetDynamicResource(Label.TextColorProperty, connected ? "SuccessColor" : "WarningColor");
+                        });
+                    });
+                }
+
+                cardBody.Children.Add(actionRow);
+            }
+
+            card.Content = cardBody;
             _pluginList.Children.Add(card);
         }
+    }
+
+    private async Task OpenPluginConfigAsync(IConfigurablePlugin cfgPlugin)
+    {
+        await Navigation.PushModalAsync(new PluginConfigModalPage(
+            cfgPlugin,
+            key => _pluginHost.GetPluginSettingAsync(cfgPlugin.Manifest.Id, key),
+            (key, val) => _pluginHost.SetPluginSettingAsync(cfgPlugin.Manifest.Id, key, val),
+            onSaved: () => MainThread.BeginInvokeOnMainThread(RebuildList)));
+    }
+
+    private async Task OpenPluginAsync(IMraPlugin plugin)
+    {
+        // Direct launch for self-contained viewer plugins
+        if (plugin.Manifest.Id == "mra.plugin.pdfreader" && plugin is IResearchToolPlugin pdfTool)
+        {
+            var docs = await Task.Run(() => _db.GetDocumentsMetadataAsync());
+            var pdfs = docs.Where(d => (!string.IsNullOrWhiteSpace(d.FilePath) && d.FilePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) || !string.IsNullOrWhiteSpace(d.PdfUrl)).Take(15).ToList();
+            if (pdfs.Count == 0)
+            {
+                await Shell.Current.GoToAsync("//documents");
+                return;
+            }
+            var choice = await DisplayActionSheetAsync("Open PDF in Reader", _loc["Common_Close"], null, pdfs.Select(d => d.Title).ToArray());
+            var picked = pdfs.FirstOrDefault(d => d.Title == choice);
+            if (picked is null) return;
+            var fullDoc = await _db.GetDocumentByIdAsync(picked.Id) ?? picked;
+            await Navigation.PushModalAsync(new PdfReaderModalPage(fullDoc, pdfTool));
+            return;
+        }
+
+        if (plugin.Manifest.Id == "mra.plugin.webviewer")
+        {
+            var url = await DisplayPromptAsync("Webpage Preview", "Enter a URL or DOI link to preview inside MRA:", placeholder: "https://arxiv.org/abs/...");
+            if (string.IsNullOrWhiteSpace(url)) return;
+            if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) url = "https://" + url.Trim();
+            await Navigation.PushModalAsync(new WebPreviewModalPage("Web Preview", url));
+            return;
+        }
+
+        // Declarative slot routing for all current and future plugins
+        var route = plugin.Manifest.PrimarySlot switch
+        {
+            PluginIntegrationSlot.ThemeProvider => "//settings",
+            PluginIntegrationSlot.DocumentsToolbar => "//documents",
+            PluginIntegrationSlot.DocumentCardAction => "//documents",
+            _ => "//chat"
+        };
+        await Shell.Current.GoToAsync(route);
     }
 
     private async Task InstallPluginAsync(PluginCatalogItem item)

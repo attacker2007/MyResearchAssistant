@@ -99,3 +99,16 @@ public interface IResearchToolPlugin : IMraPlugin
         string? input = null,
         CancellationToken ct = default);
 }
+
+/// <summary>
+/// Optional capability for any plugin (current or future) that requires user login,
+/// API keys, OAuth tokens, or custom settings. The host automatically renders a
+/// unified Sign-In / Configuration modal and persists credentials securely.
+/// </summary>
+public interface IConfigurablePlugin : IMraPlugin
+{
+    string ConfigurationTitle { get; }
+    string? ConfigurationSubtitle => null;
+    IReadOnlyList<PluginSettingField> SettingFields { get; }
+    Task<(bool IsConnected, string StatusText)> GetConnectionStatusAsync(CancellationToken ct = default);
+}

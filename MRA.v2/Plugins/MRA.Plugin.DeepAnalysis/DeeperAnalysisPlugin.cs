@@ -13,11 +13,12 @@ public sealed class DeeperAnalysisPlugin : IAnalysisPlugin
         DescriptionKey: "Plugin_DeepAnalysis_Desc",
         FallbackName: "Deeper Research Analysis",
         FallbackDescription: "Comparative literature synthesis matrices, contradiction & gap detection, claim verification, and peer-review critique.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.Analysis,
-        IconGlyph: "🔬",
-        IsBuiltIn: true,
-        RequiresNetwork: false
+        IconGlyph: "◈",
+        IsBuiltIn: false,
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.ChatToolbar
     );
 
     public IReadOnlyList<PluginActionDescriptor> Actions { get; } =

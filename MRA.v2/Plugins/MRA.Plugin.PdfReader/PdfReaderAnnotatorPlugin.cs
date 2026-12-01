@@ -30,11 +30,12 @@ public sealed class PdfReaderAnnotatorPlugin : IResearchToolPlugin
         DescriptionKey: "Plugin_PdfReader_Desc",
         FallbackName: "PDF Reader, Annotator & Saver",
         FallbackDescription: "Read PDFs page-by-page, add persistent page annotations & highlights, export notes, and save PDFs from online links/arXiv.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.ResearchTool,
-        IconGlyph: "📑",
+        IconGlyph: "◫",
         IsBuiltIn: false,
-        RequiresNetwork: false
+        RequiresNetwork: false,
+        PrimarySlot: PluginIntegrationSlot.DocumentCardAction
     );
 
     public IReadOnlyList<PluginActionDescriptor> Tools { get; } =

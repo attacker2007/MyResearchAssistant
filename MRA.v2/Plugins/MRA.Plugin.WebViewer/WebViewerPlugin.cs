@@ -18,11 +18,12 @@ public sealed class WebViewerPlugin : IResearchToolPlugin
         DescriptionKey: "Plugin_WebViewer_Desc",
         FallbackName: "Webpage Renderer & Preview",
         FallbackDescription: "Preview online papers, DOIs, and web pages right inside MRA with an integrated WebView and reader extractor.",
-        Version: "2.6.0",
+        Version: "2.7.0",
         Category: PluginCategory.ResearchTool,
-        IconGlyph: "🌐",
+        IconGlyph: "◎",
         IsBuiltIn: false,
-        RequiresNetwork: true
+        RequiresNetwork: true,
+        PrimarySlot: PluginIntegrationSlot.DocumentCardAction
     );
 
     public IReadOnlyList<PluginActionDescriptor> Tools { get; } =

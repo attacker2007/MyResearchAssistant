@@ -226,7 +226,7 @@ public sealed class PluginsPage : ContentPage
                 if (selected is null) return;
 
                 string? extraInput = null;
-                if (!selected.RequiresDocuments)
+                if (!selected.RequiresDocuments || selected.ActionId is "read_pdf" or "add_annotation")
                     extraInput = await DisplayPromptAsync(selected.FallbackTitle, selected.FallbackDescription);
 
                 var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",

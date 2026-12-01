@@ -3,6 +3,7 @@
     <Project Path="Plugins/MRA.Plugin.DeepAnalysis/MRA.Plugin.DeepAnalysis.csproj" />
     <Project Path="Plugins/MRA.Plugin.MindMaps/MRA.Plugin.MindMaps.csproj" />
     <Project Path="Plugins/MRA.Plugin.MultiAi/MRA.Plugin.MultiAi.csproj" />
+    <Project Path="Plugins/MRA.Plugin.PdfReader/MRA.Plugin.PdfReader.csproj" />
     <Project Path="Plugins/MRA.Plugin.ReferenceManagers/MRA.Plugin.ReferenceManagers.csproj" />
     <Project Path="Plugins/MRA.Plugin.ResearchTools/MRA.Plugin.ResearchTools.csproj" />
     <Project Path="Plugins/MRA.Plugin.Themes/MRA.Plugin.Themes.csproj" />

@@ -65,10 +65,10 @@ public static class DocumentTextExtractor
     private static (string Title, string Authors, string Text) ExtractPdf(string filePath, string fallbackTitle)
     {
         var sb = new StringBuilder();
+        // Always keep the actual file name as Title so malformed PDF metadata never disguises an imported file
         var title = fallbackTitle;
         var author = string.Empty;
         using var pdf = PdfDocument.Open(filePath, new ParsingOptions { ClipPaths = false });
-        if (!string.IsNullOrWhiteSpace(pdf.Information.Title)) title = pdf.Information.Title;
         if (!string.IsNullOrWhiteSpace(pdf.Information.Author)) author = pdf.Information.Author;
 
         foreach (var page in pdf.GetPages())

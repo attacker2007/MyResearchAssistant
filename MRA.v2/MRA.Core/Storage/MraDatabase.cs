@@ -365,6 +365,41 @@ public sealed class MraDatabase : IDisposable
         return list;
     }
 
+    public async Task<int> DeleteFolderDocumentsAsync(string folderRoot, CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+            using (var fts = conn.CreateCommand())
+            {
+                fts.Transaction = tx;
+                fts.CommandText = "DELETE FROM documents_fts WHERE doc_id IN (SELECT id FROM documents WHERE folder_root = $f);";
+                fts.Parameters.AddWithValue("$f", folderRoot);
+                await fts.ExecuteNonQueryAsync(ct);
+            }
+            int removed;
+            using (var docs = conn.CreateCommand())
+            {
+                docs.Transaction = tx;
+                docs.CommandText = "DELETE FROM documents WHERE folder_root = $f;";
+                docs.Parameters.AddWithValue("$f", folderRoot);
+                removed = await docs.ExecuteNonQueryAsync(ct);
+            }
+            using (var wf = conn.CreateCommand())
+            {
+                wf.Transaction = tx;
+                wf.CommandText = "DELETE FROM watched_folders WHERE folder_path = $f;";
+                wf.Parameters.AddWithValue("$f", folderRoot);
+                await wf.ExecuteNonQueryAsync(ct);
+            }
+            tx.Commit();
+            return removed;
+        }
+        finally { _writeLock.Release(); }
+    }
+
     // ── Chat Sessions & Attachments ───────────────────────────────────────────
 
     public async Task UpsertChatSessionAsync(ChatSession session, CancellationToken ct = default)

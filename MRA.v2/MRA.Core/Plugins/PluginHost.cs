@@ -59,6 +59,9 @@ public sealed class PluginHost
         new("mra.plugin.refmanagers", "Reference Managers (Zotero / Mendeley / BibTeX)",
             "Connect to Zotero (local SQLite or Web API), Mendeley API, or import .bib / .ris libraries.",
             "📚", PluginCategory.ResearchTool, "MRA.Plugin.ReferenceManagers.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ReferenceManagers.dll"),
+        new("mra.plugin.pdfreader", "PDF Reader, Annotator & Online Saver",
+            "Read PDFs page-by-page, save page highlights & annotations, export notes, and download PDFs from online URLs/arXiv.",
+            "📑", PluginCategory.ResearchTool, "MRA.Plugin.PdfReader.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.PdfReader.dll"),
         new("mra.plugin.researchtools", "Research Companion Pack",
             "Citation Snowballing, Hypothesis & Evidence Board, Active Recall Flashcards, and Voice Briefs.",
             "🧪", PluginCategory.ResearchTool, "MRA.Plugin.ResearchTools.dll", $"{DefaultReleaseBaseUrl}/MRA.Plugin.ResearchTools.dll")

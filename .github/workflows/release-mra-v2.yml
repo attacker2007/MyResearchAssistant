@@ -39,6 +39,7 @@ jobs:
             "MRA.Plugin.DeepAnalysis",
             "MRA.Plugin.MindMaps",
             "MRA.Plugin.ReferenceManagers",
+            "MRA.Plugin.PdfReader",
             "MRA.Plugin.ResearchTools"
           )
           foreach ($p in $plugins) {

@@ -14,7 +14,7 @@ public sealed class OnlineSearchOptions
     public int? ToYear { get; set; }
     public bool OpenAccessOnly { get; set; }
     public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 50;
+    public int PageSize { get; set; } = 20;
 }
 
 public sealed record OnlineSearchPageResult(
@@ -43,7 +43,7 @@ public sealed class OnlineResearchService
     {
         options ??= new OnlineSearchOptions();
         var page = Math.Max(1, options.Page);
-        var perSource = Math.Clamp(options.PageSize, 10, 100);
+        var perSource = Math.Clamp(options.PageSize, 10, 50);
         var tasks = new List<Task<(List<OnlinePaperResult> Items, long Total)>>();
 
         if (options.Source is "All" or "OpenAlex")
@@ -94,42 +94,90 @@ public sealed class OnlineResearchService
         return page.Items;
     }
 
+    /// <summary>
+    /// Fetches backward references (papers cited BY this paper) with multi-provider fallback:
+    /// OpenAlex (ids.openalex) -> Semantic Scholar -> CrossRef reference array.
+    /// </summary>
     public async Task<List<OnlinePaperResult>> GetReferencesAsync(OnlinePaperResult paper, int limit = 25, CancellationToken ct = default)
     {
-        var ids = paper.ReferencedWorkIds.Take(limit).Select(ExtractOpenAlexShortId).Where(s => !string.IsNullOrEmpty(s)).ToList();
-        if (ids.Count == 0 && !string.IsNullOrWhiteSpace(paper.Doi))
+        // 1. OpenAlex (direct IDs or resolved by DOI/Title)
+        var resolved = await ResolveOpenAlexWorkAsync(paper, ct);
+        var refIds = (resolved?.ReferencedWorkIds.Count > 0 ? resolved.ReferencedWorkIds : paper.ReferencedWorkIds)
+            .Take(limit)
+            .Select(ExtractOpenAlexShortId)
+            .Where(s => !string.IsNullOrEmpty(s))
+            .ToList();
+
+        if (refIds.Count > 0)
         {
-            var enriched = await FetchOpenAlexByDoiAsync(paper.Doi, ct);
-            if (enriched is not null)
-                ids = enriched.ReferencedWorkIds.Take(limit).Select(ExtractOpenAlexShortId).Where(s => !string.IsNullOrEmpty(s)).ToList();
+            var (items, _) = await QueryOpenAlexFilterAsync("ids.openalex:" + string.Join("|", refIds), limit, ct);
+            if (items.Count > 0) return items;
         }
-        if (ids.Count == 0) return [];
-        var filter = "openalex:" + string.Join("|", ids);
-        var (items, _) = await QueryOpenAlexFilterAsync(filter, limit, ct);
-        return items;
+
+        // 2. Semantic Scholar fallback (works with DOI or title)
+        var s2Refs = await FetchSemanticScholarLinksAsync(paper, "references", limit, ct);
+        if (s2Refs.Count > 0) return s2Refs;
+
+        // 3. CrossRef DOI reference list fallback (never rate-limited!)
+        if (!string.IsNullOrWhiteSpace(paper.Doi))
+        {
+            var crRefs = await FetchCrossRefReferencesAsync(paper.Doi, limit, ct);
+            if (crRefs.Count > 0) return crRefs;
+        }
+
+        return [];
     }
 
+    /// <summary>
+    /// Fetches forward citations (papers that CITE this paper) with multi-provider fallback:
+    /// OpenAlex (cites:) -> Semantic Scholar citations.
+    /// </summary>
     public async Task<List<OnlinePaperResult>> GetCitationsAsync(OnlinePaperResult paper, int limit = 25, CancellationToken ct = default)
     {
-        var openAlexId = await ResolveOpenAlexShortIdAsync(paper, ct);
-        if (string.IsNullOrEmpty(openAlexId)) return [];
-        var (items, _) = await QueryOpenAlexFilterAsync($"cites:{openAlexId}", limit, ct);
-        return items;
+        // 1. OpenAlex cites:
+        var resolved = await ResolveOpenAlexWorkAsync(paper, ct);
+        var shortId = ExtractOpenAlexShortId(resolved?.Id ?? paper.Id);
+        if (!string.IsNullOrEmpty(shortId) && shortId.StartsWith("W", StringComparison.OrdinalIgnoreCase))
+        {
+            var (items, _) = await QueryOpenAlexFilterAsync($"cites:{shortId}", limit, ct);
+            if (items.Count > 0) return items;
+        }
+
+        // 2. Semantic Scholar citations fallback
+        var s2Cites = await FetchSemanticScholarLinksAsync(paper, "citations", limit, ct);
+        if (s2Cites.Count > 0) return s2Cites;
+
+        return [];
     }
 
-    public async Task<List<OnlinePaperResult>> GetRelatedPapersAsync(OnlinePaperResult paper, int limit = 25, CancellationToken ct = default)
+    /// <summary>
+    /// Fetches related material with multi-provider fallback:
+    /// OpenAlex (related_works) -> Semantic Scholar recommendations -> title-keyword search.
+    /// </summary>
+    public async Task<List<OnlinePaperResult>> GetRelatedPapersAsync(OnlinePaperResult paper, int limit = 20, CancellationToken ct = default)
     {
-        var ids = paper.RelatedWorkIds.Take(limit).Select(ExtractOpenAlexShortId).Where(s => !string.IsNullOrEmpty(s)).ToList();
-        if (ids.Count == 0 && !string.IsNullOrWhiteSpace(paper.Doi))
+        var resolved = await ResolveOpenAlexWorkAsync(paper, ct);
+        var relIds = (resolved?.RelatedWorkIds.Count > 0 ? resolved.RelatedWorkIds : paper.RelatedWorkIds)
+            .Take(limit)
+            .Select(ExtractOpenAlexShortId)
+            .Where(s => !string.IsNullOrEmpty(s))
+            .ToList();
+
+        if (relIds.Count > 0)
         {
-            var enriched = await FetchOpenAlexByDoiAsync(paper.Doi, ct);
-            if (enriched is not null)
-                ids = enriched.RelatedWorkIds.Take(limit).Select(ExtractOpenAlexShortId).Where(s => !string.IsNullOrEmpty(s)).ToList();
+            var (items, _) = await QueryOpenAlexFilterAsync("ids.openalex:" + string.Join("|", relIds), limit, ct);
+            if (items.Count > 0) return items;
         }
-        if (ids.Count == 0) return [];
-        var filter = "openalex:" + string.Join("|", ids);
-        var (items, _) = await QueryOpenAlexFilterAsync(filter, limit, ct);
-        return items;
+
+        // Fallback: search CrossRef + arXiv using core keywords from title
+        var keywords = string.Join(" ", paper.Title.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 3).Take(5));
+        if (!string.IsNullOrWhiteSpace(keywords))
+        {
+            var related = await SearchAsync(keywords, new OnlineSearchOptions { Source = "All", PageSize = limit }, ct);
+            return related.Where(r => !r.Title.Equals(paper.Title, StringComparison.OrdinalIgnoreCase)).Take(limit).ToList();
+        }
+
+        return [];
     }
 
     public async Task<ResearchDocument> ImportToLibraryAsync(
@@ -141,7 +189,8 @@ public sealed class OnlineResearchService
         string? localPdfPath = null;
         string fullText = paper.Abstract;
 
-        if (!string.IsNullOrWhiteSpace(paper.OpenAccessPdfUrl) && !string.IsNullOrWhiteSpace(downloadFolder))
+        var pdfUrl = ResolveBestPdfUrl(paper);
+        if (!string.IsNullOrWhiteSpace(pdfUrl) && !string.IsNullOrWhiteSpace(downloadFolder))
         {
             try
             {
@@ -150,7 +199,7 @@ public sealed class OnlineResearchService
                 var safeName = string.Concat(paper.Title.Take(60).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
                 localPdfPath = Path.Combine(downloadFolder, $"{safeName}_{paper.Year ?? 0}.pdf");
 
-                using var resp = await _http.GetAsync(paper.OpenAccessPdfUrl, ct);
+                using var resp = await _http.GetAsync(pdfUrl, ct);
                 if (resp.IsSuccessStatusCode)
                 {
                     var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
@@ -187,7 +236,7 @@ public sealed class OnlineResearchService
             Doi = paper.Doi,
             ExternalId = paper.Id,
             SourceUrl = paper.Url,
-            PdfUrl = paper.OpenAccessPdfUrl,
+            PdfUrl = pdfUrl,
             Abstract = paper.Abstract,
             FullText = string.IsNullOrWhiteSpace(fullText) ? paper.Abstract : fullText,
             CitationCount = paper.CitationCount,
@@ -195,34 +244,159 @@ public sealed class OnlineResearchService
         };
 
         await _db.UpsertDocumentAsync(doc, ct);
-        progress?.Report((1.0, "Added to library."));
+        progress?.Report((1.0, localPdfPath is not null ? "PDF saved & added to library." : "Metadata saved to library."));
         return doc;
     }
 
-    private async Task<string?> ResolveOpenAlexShortIdAsync(OnlinePaperResult paper, CancellationToken ct)
+    public static string? ResolveBestPdfUrl(OnlinePaperResult paper)
     {
-        if (paper.Id.Contains("openalex.org/W", StringComparison.OrdinalIgnoreCase) || paper.Id.StartsWith("W", StringComparison.Ordinal))
-            return ExtractOpenAlexShortId(paper.Id);
-        if (!string.IsNullOrWhiteSpace(paper.Doi))
-        {
-            var enriched = await FetchOpenAlexByDoiAsync(paper.Doi, ct);
-            if (enriched is not null) return ExtractOpenAlexShortId(enriched.Id);
-        }
+        if (!string.IsNullOrWhiteSpace(paper.OpenAccessPdfUrl))
+            return paper.OpenAccessPdfUrl;
+        if (!string.IsNullOrWhiteSpace(paper.Url) && paper.Url.Contains("arxiv.org/abs/", StringComparison.OrdinalIgnoreCase))
+            return paper.Url.Replace("/abs/", "/pdf/", StringComparison.OrdinalIgnoreCase) + ".pdf";
         return null;
     }
 
-    private async Task<OnlinePaperResult?> FetchOpenAlexByDoiAsync(string doi, CancellationToken ct)
+    private async Task<OnlinePaperResult?> ResolveOpenAlexWorkAsync(OnlinePaperResult paper, CancellationToken ct)
     {
         try
         {
-            var cleanDoi = doi.Replace("https://doi.org/", "", StringComparison.OrdinalIgnoreCase).Trim();
-            var url = $"https://api.openalex.org/works/https://doi.org/{Uri.EscapeDataString(cleanDoi)}";
-            using var resp = await _http.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            return ParseOpenAlexWork(doc.RootElement);
+            if (paper.Id.Contains("openalex.org/W", StringComparison.OrdinalIgnoreCase) && paper.ReferencedWorkIds.Count > 0)
+                return paper;
+
+            if (!string.IsNullOrWhiteSpace(paper.Doi))
+            {
+                var cleanDoi = paper.Doi.Replace("https://doi.org/", "", StringComparison.OrdinalIgnoreCase).Trim();
+                using var resp = await _http.GetAsync($"https://api.openalex.org/works/https://doi.org/{Uri.EscapeDataString(cleanDoi)}?mailto=research@mra.local", ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                    return ParseOpenAlexWork(doc.RootElement);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(paper.Title))
+            {
+                var url = $"https://api.openalex.org/works?search={Uri.EscapeDataString(paper.Title)}&per-page=1&mailto=research@mra.local";
+                var (hits, _) = await FetchOpenAlexListAsync(url, ct);
+                return hits.FirstOrDefault();
+            }
         }
-        catch { return null; }
+        catch { }
+        return null;
+    }
+
+    private async Task<List<OnlinePaperResult>> FetchSemanticScholarLinksAsync(OnlinePaperResult paper, string endpoint, int limit, CancellationToken ct)
+    {
+        var results = new List<OnlinePaperResult>();
+        try
+        {
+            string? paperKey = !string.IsNullOrWhiteSpace(paper.Doi) ? $"DOI:{Uri.EscapeDataString(paper.Doi)}" : null;
+            if (paperKey is null && !string.IsNullOrWhiteSpace(paper.Url) && paper.Url.Contains("arxiv.org/abs/", StringComparison.OrdinalIgnoreCase))
+            {
+                var arxivId = paper.Url.Split("/abs/").LastOrDefault()?.Split('v').FirstOrDefault();
+                if (!string.IsNullOrEmpty(arxivId)) paperKey = $"ARXIV:{Uri.EscapeDataString(arxivId)}";
+            }
+            if (paperKey is null && !string.IsNullOrWhiteSpace(paper.Title))
+            {
+                using var findResp = await _http.GetAsync($"https://api.semanticscholar.org/graph/v1/paper/search?query={Uri.EscapeDataString(paper.Title)}&limit=1&fields=paperId", ct);
+                if (findResp.IsSuccessStatusCode)
+                {
+                    using var findDoc = JsonDocument.Parse(await findResp.Content.ReadAsStringAsync(ct));
+                    if (findDoc.RootElement.TryGetProperty("data", out var arr) && arr.GetArrayLength() > 0 &&
+                        arr[0].TryGetProperty("paperId", out var pid))
+                        paperKey = pid.GetString();
+                }
+            }
+            if (string.IsNullOrWhiteSpace(paperKey)) return results;
+
+            var url = $"https://api.semanticscholar.org/graph/v1/paper/{paperKey}/{endpoint}?fields=title,authors,year,venue,citationCount,externalIds,openAccessPdf,abstract&limit={limit}";
+            using var resp = await _http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return results;
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("data", out var data)) return results;
+
+            var wrapperProp = endpoint == "references" ? "citedPaper" : "citingPaper";
+            foreach (var row in data.EnumerateArray())
+            {
+                if (!row.TryGetProperty(wrapperProp, out var p) || p.ValueKind != JsonValueKind.Object) continue;
+                var title = p.TryGetProperty("title", out var t) ? t.GetString() : null;
+                if (string.IsNullOrWhiteSpace(title)) continue;
+
+                var authors = new List<string>();
+                if (p.TryGetProperty("authors", out var aArr) && aArr.ValueKind == JsonValueKind.Array)
+                    foreach (var a in aArr.EnumerateArray())
+                        if (a.TryGetProperty("name", out var n) && n.GetString() is { } nm) authors.Add(nm);
+
+                string? doi = null;
+                if (p.TryGetProperty("externalIds", out var ext) && ext.ValueKind == JsonValueKind.Object && ext.TryGetProperty("DOI", out var d))
+                    doi = d.GetString();
+
+                string? pdf = null;
+                if (p.TryGetProperty("openAccessPdf", out var oa) && oa.ValueKind == JsonValueKind.Object && oa.TryGetProperty("url", out var u))
+                    pdf = u.GetString();
+
+                results.Add(new OnlinePaperResult
+                {
+                    Id = p.TryGetProperty("paperId", out var idEl) ? idEl.GetString() ?? Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N"),
+                    Source = "Semantic Scholar",
+                    Title = title,
+                    Authors = authors,
+                    Year = p.TryGetProperty("year", out var yr) && yr.ValueKind == JsonValueKind.Number ? yr.GetInt32() : null,
+                    Venue = p.TryGetProperty("venue", out var v) ? v.GetString() ?? "" : "",
+                    Abstract = p.TryGetProperty("abstract", out var ab) ? ab.GetString() ?? "" : "",
+                    Doi = doi,
+                    Url = string.IsNullOrWhiteSpace(doi) ? null : $"https://doi.org/{doi}",
+                    OpenAccessPdfUrl = pdf,
+                    CitationCount = p.TryGetProperty("citationCount", out var cc) && cc.ValueKind == JsonValueKind.Number ? cc.GetInt32() : 0
+                });
+            }
+        }
+        catch { }
+        return results;
+    }
+
+    private async Task<List<OnlinePaperResult>> FetchCrossRefReferencesAsync(string doi, int limit, CancellationToken ct)
+    {
+        var results = new List<OnlinePaperResult>();
+        try
+        {
+            var cleanDoi = doi.Replace("https://doi.org/", "", StringComparison.OrdinalIgnoreCase).Trim();
+            using var resp = await _http.GetAsync($"https://api.crossref.org/works/{Uri.EscapeDataString(cleanDoi)}", ct);
+            if (!resp.IsSuccessStatusCode) return results;
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("message", out var msg) ||
+                !msg.TryGetProperty("reference", out var refs) || refs.ValueKind != JsonValueKind.Array)
+                return results;
+
+            foreach (var r in refs.EnumerateArray().Take(limit))
+            {
+                var title = r.TryGetProperty("article-title", out var at) ? at.GetString()
+                    : r.TryGetProperty("volume-title", out var vt) ? vt.GetString()
+                    : r.TryGetProperty("unstructured", out var un) ? un.GetString() : null;
+                if (string.IsNullOrWhiteSpace(title)) continue;
+
+                var author = r.TryGetProperty("author", out var a) ? a.GetString() : null;
+                var rDoi = r.TryGetProperty("DOI", out var d) ? d.GetString() : null;
+                int? yr = r.TryGetProperty("year", out var y) && int.TryParse(y.GetString(), out var yv) ? yv : null;
+
+                results.Add(new OnlinePaperResult
+                {
+                    Id = rDoi ?? Guid.NewGuid().ToString("N"),
+                    Source = "CrossRef",
+                    Title = title.Trim(),
+                    Authors = string.IsNullOrWhiteSpace(author) ? [] : [author],
+                    Year = yr,
+                    Venue = r.TryGetProperty("journal-title", out var jt) ? jt.GetString() ?? "" : "",
+                    Doi = rDoi,
+                    Url = string.IsNullOrWhiteSpace(rDoi) ? null : $"https://doi.org/{rDoi}"
+                });
+            }
+        }
+        catch { }
+        return results;
     }
 
     private async Task<(List<OnlinePaperResult>, long)> SearchOpenAlexAsync(
@@ -242,13 +416,13 @@ public sealed class OnlineResearchService
         };
 
         var filterParam = filters.Count > 0 ? $"&filter={Uri.EscapeDataString(string.Join(",", filters))}" : "";
-        var url = $"https://api.openalex.org/works?search={Uri.EscapeDataString(query)}&page={page}&per-page={perPage}{filterParam}{sortParam}";
+        var url = $"https://api.openalex.org/works?search={Uri.EscapeDataString(query)}&page={page}&per-page={perPage}{filterParam}{sortParam}&mailto=research@mra.local";
         return await FetchOpenAlexListAsync(url, ct);
     }
 
     private async Task<(List<OnlinePaperResult>, long)> QueryOpenAlexFilterAsync(string filter, int limit, CancellationToken ct)
     {
-        var url = $"https://api.openalex.org/works?filter={Uri.EscapeDataString(filter)}&per-page={limit}&sort=cited_by_count:desc";
+        var url = $"https://api.openalex.org/works?filter={Uri.EscapeDataString(filter)}&per-page={limit}&sort=cited_by_count:desc&mailto=research@mra.local";
         return await FetchOpenAlexListAsync(url, ct);
     }
 
@@ -272,7 +446,7 @@ public sealed class OnlineResearchService
                 }
             }
         }
-        catch { /* graceful fallback */ }
+        catch { }
         return (results, total);
     }
 
@@ -356,7 +530,7 @@ public sealed class OnlineResearchService
         try
         {
             var start = (page - 1) * perPage;
-            var url = $"https://export.arxiv.org/api/query?search_query=all:{Uri.EscapeDataString(query)}&start={start}&max_results={Math.Min(perPage, 50)}";
+            var url = $"https://export.arxiv.org/api/query?search_query=all:{Uri.EscapeDataString(query)}&start={start}&max_results={Math.Min(perPage, 30)}";
             using var resp = await _http.GetAsync(url, ct);
             if (!resp.IsSuccessStatusCode) return (results, 0);
             var xml = await resp.Content.ReadAsStringAsync(ct);
@@ -380,7 +554,8 @@ public sealed class OnlineResearchService
                     .Where(n => !string.IsNullOrEmpty(n)).ToList();
 
                 var pdfLink = entry.Elements(atom + "link")
-                    .FirstOrDefault(l => l.Attribute("title")?.Value == "pdf")?.Attribute("href")?.Value;
+                    .FirstOrDefault(l => l.Attribute("title")?.Value == "pdf")?.Attribute("href")?.Value
+                    ?? (id.Contains("/abs/") ? id.Replace("/abs/", "/pdf/") + ".pdf" : null);
 
                 results.Add(new OnlinePaperResult
                 {
@@ -396,7 +571,7 @@ public sealed class OnlineResearchService
                 });
             }
         }
-        catch { /* graceful fallback */ }
+        catch { }
         return (results, total);
     }
 
@@ -408,7 +583,7 @@ public sealed class OnlineResearchService
         try
         {
             var offset = (page - 1) * perPage;
-            var url = $"https://api.crossref.org/works?query={Uri.EscapeDataString(query)}&rows={Math.Min(perPage, 50)}&offset={offset}";
+            var url = $"https://api.crossref.org/works?query={Uri.EscapeDataString(query)}&rows={Math.Min(perPage, 30)}&offset={offset}";
             using var resp = await _http.GetAsync(url, ct);
             if (!resp.IsSuccessStatusCode) return (results, 0);
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
@@ -461,7 +636,7 @@ public sealed class OnlineResearchService
                 });
             }
         }
-        catch { /* graceful fallback */ }
+        catch { }
         return (results, total);
     }
 

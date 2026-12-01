@@ -261,6 +261,30 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
         Assert.Contains("API key", missingKeyMsg);
     }
 
+    [Fact]
+    public async Task DeleteFolderDocuments_RemovesFolderAndDocs_AndPdfReaderAnnotatesPages()
+    {
+        var dir = Path.Combine(_tempDir, "del_folder");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllTextAsync(Path.Combine(dir, "a.txt"), "[Page 1]\nIntro\n[Page 2]\nResults");
+
+        var svc = new OfflineFolderService(_db);
+        await svc.ScanAndIndexFolderAsync(dir);
+        Assert.Single(await _db.GetDocumentsAsync(dir));
+
+        var removed = await _db.DeleteFolderDocumentsAsync(dir);
+        Assert.Equal(1, removed);
+        Assert.Empty(await _db.GetDocumentsAsync(dir));
+
+        // PDF Reader page split test
+        var readRes = MRA.Plugin.PdfReader.PdfReaderAnnotatorPlugin.ReadPdfPages(
+            [new PluginDocumentInput("d1", "Sample PDF", "Author", 2026, "[Page 1]\nHello page 1\n[Page 2]\nHello page 2")],
+            "2");
+        Assert.True(readRes.Success);
+        Assert.Contains("Hello page 2", readRes.ContentMarkdown);
+        Assert.DoesNotContain("Hello page 1", readRes.ContentMarkdown);
+    }
+
     private sealed class FakeAiClient : IAiClient
     {
         public Task<string> CompleteAsync(AiProviderProfile profile, IReadOnlyList<(string Role, string Content)> messages, string? systemPrompt = null, CancellationToken ct = default)

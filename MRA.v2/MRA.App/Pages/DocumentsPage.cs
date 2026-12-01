@@ -91,11 +91,11 @@ public sealed class DocumentsPage : ContentPage
     private readonly CollectionView _previewList;
     private readonly CollectionView _offlineList;
 
-    // Online controls
+    // Online controls (no Picker.Title so WinUI ComboBox stays single-row and never clips!)
     private readonly Entry _searchEntry = new();
     private readonly Button _searchBtn = new();
-    private readonly Picker _sourcePicker = new() { Title = "Source", WidthRequest = 110 };
-    private readonly Picker _sortPicker = new() { Title = "Sort", WidthRequest = 115 };
+    private readonly Picker _sourcePicker = new() { WidthRequest = 110, VerticalOptions = LayoutOptions.Center };
+    private readonly Picker _sortPicker = new() { WidthRequest = 115, VerticalOptions = LayoutOptions.Center };
     private readonly Entry _fromYearEntry = new() { Placeholder = "From Yr", Keyboard = Keyboard.Numeric, WidthRequest = 74 };
     private readonly Entry _toYearEntry = new() { Placeholder = "To Yr", Keyboard = Keyboard.Numeric, WidthRequest = 74 };
     private readonly CheckBox _oaCheck = new();
@@ -163,9 +163,11 @@ public sealed class DocumentsPage : ContentPage
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 40,
             Content = new HorizontalStackLayout
             {
                 Spacing = 6,
+                VerticalOptions = LayoutOptions.Center,
                 Children = { _importSelectedFilesBtn, _newFolderBtn, _syncFoldersBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
             }
         };
@@ -174,8 +176,10 @@ public sealed class DocumentsPage : ContentPage
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 38,
             Content = _foldersBar
         };
+        _foldersBar.VerticalOptions = LayoutOptions.Center;
 
         _previewList = new CollectionView
         {
@@ -313,10 +317,21 @@ public sealed class DocumentsPage : ContentPage
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 44,
             Content = new HorizontalStackLayout
             {
                 Spacing = 8,
-                Children = { _sourcePicker, _sortPicker, _fromYearEntry, _toYearEntry, oaRow }
+                VerticalOptions = LayoutOptions.Center,
+                Children =
+                {
+                    new Label { Text = "Source:", FontSize = 12, VerticalOptions = LayoutOptions.Center },
+                    _sourcePicker,
+                    new Label { Text = "Sort:", FontSize = 12, VerticalOptions = LayoutOptions.Center },
+                    _sortPicker,
+                    _fromYearEntry,
+                    _toYearEntry,
+                    oaRow
+                }
             }
         };
 
@@ -359,14 +374,21 @@ public sealed class DocumentsPage : ContentPage
                     _statusLabel.Text = "BibTeX copied to clipboard.";
                 });
 
-                // Lightweight single-pass HorizontalStackLayout instead of slow FlexLayout
-                var actions = new HorizontalStackLayout
+                // Horizontally scrollable single-row actions so cards never clip on narrow phones/windows
+                var actionsScroll = new ScrollView
                 {
-                    Spacing = 6,
-                    Children = { saveBtn, previewBtn, refsBtn, citesBtn, relBtn, bibBtn }
+                    Orientation = ScrollOrientation.Horizontal,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+                    HeightRequest = 36,
+                    Content = new HorizontalStackLayout
+                    {
+                        Spacing = 6,
+                        VerticalOptions = LayoutOptions.Center,
+                        Children = { saveBtn, previewBtn, refsBtn, citesBtn, relBtn, bibBtn }
+                    }
                 };
 
-                card.Content = new VerticalStackLayout { Spacing = 4, Children = { title, authors, meta, actions } };
+                card.Content = new VerticalStackLayout { Spacing = 5, Children = { title, authors, meta, actionsScroll } };
                 return card;
             })
         };

@@ -30,26 +30,27 @@
                 <Setter Property="BackgroundColor" Value="{DynamicResource PrimaryColor}" />
                 <Setter Property="TextColor" Value="{DynamicResource PrimaryTextColor}" />
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Padding" Value="12,5" />
-                <Setter Property="MinimumHeightRequest" Value="32" />
+                <Setter Property="Padding" Value="12,6" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="VerticalOptions" Value="Center" />
             </Style>
 
+            <!-- Never set hard HeightRequest on Entry/Picker so WinUI 3 and Android never clip text or dropdown chrome -->
             <Style TargetType="Entry">
                 <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
                 <Setter Property="PlaceholderColor" Value="{DynamicResource TextSecondaryColor}" />
                 <Setter Property="BackgroundColor" Value="{DynamicResource SurfaceElevatedColor}" />
-                <Setter Property="HeightRequest" Value="38" />
                 <Setter Property="FontSize" Value="13" />
+                <Setter Property="VerticalOptions" Value="Center" />
             </Style>
 
             <Style TargetType="Picker">
                 <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
                 <Setter Property="TitleColor" Value="{DynamicResource TextSecondaryColor}" />
                 <Setter Property="BackgroundColor" Value="{DynamicResource SurfaceElevatedColor}" />
-                <Setter Property="HeightRequest" Value="38" />
                 <Setter Property="FontSize" Value="13" />
+                <Setter Property="VerticalOptions" Value="Center" />
             </Style>
 
             <Style TargetType="Editor">

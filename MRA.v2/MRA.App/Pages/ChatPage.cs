@@ -37,12 +37,12 @@ public sealed class ChatPage : ContentPage
     private readonly LocalizationService _loc;
 
     private readonly ObservableCollection<FormattedChatMessageRow> _messages = [];
-    private readonly Picker _sessionPicker = new() { Title = "Chat" };
-    private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
-    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
-    private readonly Button _exportChatBtn = new() { Text = "Export .md", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
-    private readonly Button _deleteChatBtn = new() { Text = "✕", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
-    private readonly Picker _modelPicker = new() { Title = "Model" };
+    private readonly Picker _sessionPicker = new() { VerticalOptions = LayoutOptions.Center };
+    private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
+    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
+    private readonly Button _exportChatBtn = new() { Text = "Export .md", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
+    private readonly Button _deleteChatBtn = new() { Text = "Delete", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
+    private readonly Picker _modelPicker = new() { VerticalOptions = LayoutOptions.Center };
 
     private readonly FlexLayout _attachmentsBar = new() { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
     private readonly Label _noDocsLabel = new() { FontSize = 12 };
@@ -151,25 +151,50 @@ public sealed class ChatPage : ContentPage
             })
         };
 
-        // Row 0: ChatGPT-style Session switcher + New/Rename/Export/Delete
-        var sessionBar = new Grid
-        {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
-            ColumnSpacing = 6
-        };
-        sessionBar.Add(_sessionPicker, 0, 0);
-        sessionBar.Add(_newChatBtn, 1, 0);
-        sessionBar.Add(_renameChatBtn, 2, 0);
-        sessionBar.Add(_exportChatBtn, 3, 0);
-        sessionBar.Add(_deleteChatBtn, 4, 0);
+        // Row 0: Clean inline Chat picker + Model picker (no WinUI Title header clipping!)
+        var chatLabel = new Label { Text = "Chat", FontSize = 12, FontAttributes = FontAttributes.Bold, WidthRequest = 46, VerticalOptions = LayoutOptions.Center };
+        chatLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+        var modelLabel = new Label { Text = "Model", FontSize = 12, FontAttributes = FontAttributes.Bold, WidthRequest = 46, VerticalOptions = LayoutOptions.Center };
+        modelLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
 
-        // Analysis + active plugin chips strip
+        var sessionRow = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+            ColumnSpacing = 8
+        };
+        sessionRow.Add(chatLabel, 0, 0);
+        sessionRow.Add(_sessionPicker, 1, 0);
+
+        var modelRow = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+            ColumnSpacing = 8
+        };
+        modelRow.Add(modelLabel, 0, 0);
+        modelRow.Add(_modelPicker, 1, 0);
+
+        var sessionActionsScroll = new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 38,
+            Content = new HorizontalStackLayout
+            {
+                Spacing = 6,
+                VerticalOptions = LayoutOptions.Center,
+                Children = { _newChatBtn, _renameChatBtn, _exportChatBtn, _deleteChatBtn }
+            }
+        };
+
+        // Analysis + active plugin chips strip (explicit HeightRequest prevents bottom clipping on Windows)
         var analysisScroll = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 40,
             Content = _analysisBar
         };
+        _analysisBar.VerticalOptions = LayoutOptions.Center;
 
         var composer = new Grid
         {
@@ -185,8 +210,9 @@ public sealed class ChatPage : ContentPage
             RowSpacing = 8,
             RowDefinitions =
             [
-                new RowDefinition(GridLength.Auto), // Saved chats bar
-                new RowDefinition(GridLength.Auto), // Model selector
+                new RowDefinition(GridLength.Auto), // Chat picker row
+                new RowDefinition(GridLength.Auto), // Chat actions bar (never overflows!)
+                new RowDefinition(GridLength.Auto), // Model picker row
                 new RowDefinition(GridLength.Auto), // Slim activity pill
                 new RowDefinition(GridLength.Auto), // Attached docs
                 new RowDefinition(GridLength.Auto), // Analysis + active plugins
@@ -195,13 +221,14 @@ public sealed class ChatPage : ContentPage
             ]
         };
 
-        root.Add(sessionBar, 0, 0);
-        root.Add(_modelPicker, 0, 1);
-        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 2);
-        root.Add(new VerticalStackLayout { Spacing = 4, Children = { _noDocsLabel, _attachmentsBar } }, 0, 3);
-        root.Add(analysisScroll, 0, 4);
-        root.Add(_messageList, 0, 5);
-        root.Add(composer, 0, 6);
+        root.Add(sessionRow, 0, 0);
+        root.Add(sessionActionsScroll, 0, 1);
+        root.Add(modelRow, 0, 2);
+        root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 3);
+        root.Add(new VerticalStackLayout { Spacing = 4, Children = { _noDocsLabel, _attachmentsBar } }, 0, 4);
+        root.Add(analysisScroll, 0, 5);
+        root.Add(_messageList, 0, 6);
+        root.Add(composer, 0, 7);
 
         Content = root;
 

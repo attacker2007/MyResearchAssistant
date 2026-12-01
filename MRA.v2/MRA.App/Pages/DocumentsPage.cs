@@ -57,6 +57,7 @@ public sealed class DocumentsPage : ContentPage
 {
     private readonly MraDatabase _db;
     private readonly OfflineFolderService _folderService;
+    private readonly FolderWatcherService _watcher;
     private readonly OnlineResearchService _onlineService;
     private readonly IBackgroundActivityManager _bg;
     private readonly PluginHost _plugins;
@@ -81,9 +82,10 @@ public sealed class DocumentsPage : ContentPage
     private readonly Button _importSelectedFilesBtn = new() { Text = "Import Selected", FontSize = 12, Padding = new Thickness(10, 6), IsVisible = false };
     private readonly Button _attachSelectedBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _attachAllBtn = new() { FontSize = 12, Padding = new Thickness(10, 6) };
-    private readonly Button _deleteSelectedBtn = new() { Text = "Delete Selected", FontSize = 12, Padding = new Thickness(10, 6) };
-    private readonly Button _newFolderBtn = new() { Text = "+ Folder", FontSize = 12, Padding = new Thickness(10, 6) };
-    private readonly Button _refManagerBtn = new() { Text = "▤ Ref Manager", FontSize = 12, Padding = new Thickness(10, 6), IsVisible = false };
+    private readonly Button _deleteSelectedBtn = new() { Text = "Delete Selected", FontSize = 12, Padding = new Thickness(10, 5) };
+    private readonly Button _newFolderBtn = new() { Text = "+ Folder", FontSize = 12, Padding = new Thickness(10, 5) };
+    private readonly Button _syncFoldersBtn = new() { Text = "↻ Sync Folders", FontSize = 12, Padding = new Thickness(10, 5) };
+    private readonly Button _refManagerBtn = new() { Text = "▤ Ref Manager", FontSize = 12, Padding = new Thickness(10, 5), IsVisible = false };
     private readonly HorizontalStackLayout _foldersBar = new() { Spacing = 6 };
     private string? _activeFolderFilter;
     private readonly CollectionView _previewList;
@@ -110,6 +112,7 @@ public sealed class DocumentsPage : ContentPage
     public DocumentsPage(
         MraDatabase db,
         OfflineFolderService folderService,
+        FolderWatcherService watcher,
         OnlineResearchService onlineService,
         IBackgroundActivityManager bg,
         PluginHost plugins,
@@ -118,6 +121,7 @@ public sealed class DocumentsPage : ContentPage
     {
         _db = db;
         _folderService = folderService;
+        _watcher = watcher;
         _onlineService = onlineService;
         _bg = bg;
         _plugins = plugins;
@@ -141,6 +145,9 @@ public sealed class DocumentsPage : ContentPage
         _attachAllBtn.Clicked += async (_, _) => await AttachAllOfflineAsync();
         _deleteSelectedBtn.Clicked += async (_, _) => await DeleteSelectedOfflineAsync();
         _newFolderBtn.Clicked += async (_, _) => await CreateFolderAsync();
+        _syncFoldersBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _syncFoldersBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _syncFoldersBtn.Clicked += async (_, _) => await SyncWatchedFoldersAsync();
         _refManagerBtn.Clicked += async (_, _) => await RunReferenceManagerAsync();
 
         var folderBar = new Grid
@@ -159,7 +166,7 @@ public sealed class DocumentsPage : ContentPage
             Content = new HorizontalStackLayout
             {
                 Spacing = 6,
-                Children = { _importSelectedFilesBtn, _newFolderBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
+                Children = { _importSelectedFilesBtn, _newFolderBtn, _syncFoldersBtn, _attachSelectedBtn, _attachAllBtn, _refManagerBtn, _deleteSelectedBtn }
             }
         };
 
@@ -511,6 +518,19 @@ public sealed class DocumentsPage : ContentPage
         {
             await DisplayAlertAsync(res.Title, res.ContentMarkdown, _loc["Common_Close"]);
         }
+    }
+
+    private async Task SyncWatchedFoldersAsync()
+    {
+        var count = await _bg.EnqueueAsync(
+            "Sync watched folders",
+            "Sync",
+            (progress, ct) => _watcher.SyncAllExistingFoldersAsync(progress, ct));
+
+        await ReloadOfflineDocsAsync();
+        _statusLabel.Text = count > 0
+            ? $"✓ Synced {count} new or updated document(s) across watched folders."
+            : "All watched folders are up to date.";
     }
 
     private async Task CreateFolderAsync()

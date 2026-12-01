@@ -1,4 +1,5 @@
 using MRA.App.Services;
+using MRA.Core.Documents;
 using MRA.Core.Plugins;
 using MRA.Core.Storage;
 
@@ -11,6 +12,7 @@ public partial class App : Application
     private readonly PluginHost _plugins;
     private readonly LocalizationService _loc;
     private readonly MraDatabase _db;
+    private readonly FolderWatcherService _watcher;
     private readonly AppShell _shell;
 
     public App(
@@ -19,6 +21,7 @@ public partial class App : Application
         PluginHost plugins,
         LocalizationService loc,
         MraDatabase db,
+        FolderWatcherService watcher,
         AppShell shell)
     {
         InitializeComponent();
@@ -27,6 +30,7 @@ public partial class App : Application
         _plugins = plugins;
         _loc = loc;
         _db = db;
+        _watcher = watcher;
         _shell = shell;
     }
 
@@ -54,5 +58,8 @@ public partial class App : Application
 
         try { await _state.InitializeAsync(); }
         catch { /* recover gracefully */ }
+
+        try { await _watcher.StartWatchingSavedFoldersAsync(); }
+        catch { /* ignore on platforms without FileSystemWatcher */ }
     }
 }

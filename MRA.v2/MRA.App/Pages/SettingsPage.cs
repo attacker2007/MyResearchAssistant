@@ -39,8 +39,18 @@ public sealed class SettingsPage : ContentPage
     private readonly Label _currentThemeLabel = new() { FontSize = 12 };
 
     private readonly Label _updateStatusLabel = new() { FontSize = 12 };
-    private readonly Button _checkUpdateBtn = new() { Text = "Check for Updates", FontSize = 12, Padding = new Thickness(12, 8) };
-    private readonly Button _installUpdateBtn = new() { Text = "Download & Install Update", FontSize = 12, Padding = new Thickness(12, 8), IsVisible = false };
+    private readonly ProgressBar _updateProgressBar = new() { IsVisible = false, HeightRequest = 6 };
+    private readonly Label _updateTipLabel = new() { FontSize = 11.5, FontAttributes = FontAttributes.Italic, IsVisible = false };
+    private readonly Button _checkUpdateBtn = new() { Text = "Check for Updates", FontSize = 12, Padding = new Thickness(12, 6) };
+    private readonly Button _installUpdateBtn = new() { Text = "Download & Install Update", FontSize = 12, Padding = new Thickness(12, 6), IsVisible = false };
+
+    private static readonly string[] UpdateTips =
+    [
+        "Tip: Attach unlimited PDFs to a chat — MRA uses SQLite FTS5 to send only the most relevant snippets and save API credits.",
+        "Tip: Drop new PDFs or Markdown notes into a watched folder and MRA will auto-index them in the background.",
+        "Tip: Install the PDF Reader plugin to read actual PDFs visually and save persistent page highlights.",
+        "Tip: Use local Ollama or LM Studio to research 100% offline with zero API costs."
+    ];
 
     private readonly Label _providersHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _appearanceHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
@@ -173,22 +183,27 @@ public sealed class SettingsPage : ContentPage
 
         var updatesCard = MakeSectionCard(new VerticalStackLayout
         {
-            Spacing = 8,
+            Spacing = 6,
             Children =
             {
                 _updatesHeader,
                 new Label { Text = $"Installed Version: v{AppInfo.Current.VersionString}", FontSize = 12 },
                 _updateStatusLabel,
+                _updateProgressBar,
+                _updateTipLabel,
                 new HorizontalStackLayout { Spacing = 8, Children = { _checkUpdateBtn, _installUpdateBtn } }
             }
         });
+        _updateTipLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
 
         Content = new ScrollView
         {
             Content = new VerticalStackLayout
             {
                 Padding = new Thickness(14),
-                Spacing = 14,
+                Spacing = 12,
+                MaximumWidthRequest = 860,
+                HorizontalOptions = LayoutOptions.Fill,
                 Children = { providersCard, appearanceCard, updatesCard }
             }
         };
@@ -375,15 +390,15 @@ public sealed class SettingsPage : ContentPage
             _testStatusLabel.Text = $"⚠️ {validation}";
             return;
         }
-        _testStatusLabel.Text = _loc["Common_Loading"];
+        _testStatusLabel.Text = $"Testing {draft.Model}...";
         try
         {
             var (ok, msg) = await _ai.TestConnectionAsync(draft);
-            _testStatusLabel.Text = ok ? $"✓ {msg}" : $"⚠️ {FriendlyErrorHelper.FormatAiError(new Exception(msg), draft)}";
+            _testStatusLabel.Text = ok ? $"✓ {msg}" : $"✕ {msg}";
         }
         catch (Exception ex)
         {
-            _testStatusLabel.Text = $"⚠️ {FriendlyErrorHelper.FormatAiError(ex, draft)}";
+            _testStatusLabel.Text = $"✕ {FriendlyErrorHelper.FormatAiError(ex, draft)}";
         }
     }
 
@@ -427,18 +442,33 @@ public sealed class SettingsPage : ContentPage
             var fileName = DeviceInfo.Platform == DevicePlatform.WinUI ? "MRA-Update-Setup.exe" : "MRA-Update.apk";
             var dest = System.IO.Path.Combine(FileSystem.CacheDirectory, fileName);
 
-            await _bg.EnqueueAsync(
-                $"Download v{_latestUpdate.LatestVersion}",
-                "Update",
-                (progress, ct) => _updater.DownloadInstallerAsync(url, dest, progress, ct));
+            _installUpdateBtn.IsEnabled = false;
+            _updateProgressBar.Progress = 0;
+            _updateProgressBar.IsVisible = true;
+            _updateTipLabel.IsVisible = true;
+            _updateTipLabel.Text = UpdateTips[Random.Shared.Next(UpdateTips.Length)];
+
+            int tipTick = 0;
+            var uiProgress = new Progress<(double Progress, string Message)>(u =>
+            {
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    _updateProgressBar.Progress = Math.Clamp(u.Progress, 0, 1);
+                    _updateStatusLabel.Text = u.Message;
+                    if (++tipTick % 18 == 0)
+                        _updateTipLabel.Text = UpdateTips[(tipTick / 18) % UpdateTips.Length];
+                });
+            });
+
+            await _updater.DownloadInstallerAsync(url, dest, uiProgress);
 
             if (DeviceInfo.Platform == DevicePlatform.WinUI)
             {
-                _updateStatusLabel.Text = "Launching silent updater...";
+                _updateStatusLabel.Text = "Installing update silently — MRA will reopen automatically...";
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = dest,
-                    Arguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
+                    Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
                     UseShellExecute = true
                 });
                 Application.Current?.Quit();
@@ -450,6 +480,9 @@ public sealed class SettingsPage : ContentPage
         }
         catch (Exception ex)
         {
+            _updateProgressBar.IsVisible = false;
+            _updateTipLabel.IsVisible = false;
+            _installUpdateBtn.IsEnabled = true;
             await DisplayAlertAsync("Update Error", $"Could not install update automatically: {ex.Message}", _loc["Common_Close"]);
         }
     }

@@ -29,9 +29,11 @@ public sealed class ResearchCompanionPlugin : IResearchToolPlugin
         new("hypothesis_board", "Tool_Hypothesis_Title", "Hypothesis & Evidence Board", "Tool_Hypothesis_Desc",
             "Extract testable hypotheses, supporting/refuting evidence, and next experiments.", "🧪", true),
         new("flashcards", "Tool_Flashcards_Title", "Active Recall Flashcards", "Tool_Flashcards_Desc",
-            "Create 10 Anki-ready Q&A study flashcards from attached documents.", "🃏", true),
+            "Create 10 Anki-ready Q&A study flashcards from attached documents.", "✦", true),
         new("voice_brief", "Tool_VoiceBrief_Title", "2-Min Spoken Voice Brief", "Tool_VoiceBrief_Desc",
-            "Generate a concise spoken-word research briefing for TTS playback.", "🔊", true)
+            "Generate a concise spoken-word research briefing for TTS playback.", "▸", true),
+        new("podcast_debate", "Tool_Podcast_Title", "Two-Host Audio Debate / Podcast", "Tool_Podcast_Desc",
+            "Generate a lively 2-host conversational research debate (Host + Critical Reviewer) with audio playback.", "◎", true)
     ];
 
     public Task InitializeAsync(IPluginContext context, CancellationToken ct = default) { _context = context; return Task.CompletedTask; }
@@ -54,6 +56,7 @@ public sealed class ResearchCompanionPlugin : IResearchToolPlugin
             "hypothesis_board" => "Build a Markdown Hypothesis & Evidence Board (Hypothesis | Supporting [doc#] | Refuting [doc#] | Confidence | Suggested Experiment).",
             "flashcards" => "Create 10 high-yield Q&A flashcards formatted as `**Q:** ...` and `**A:** ...`.",
             "voice_brief" => "Write a natural 2-minute spoken audio briefing (~250 words, no tables or URLs) summarizing the key takeaways.",
+            "podcast_debate" => "Write an engaging 2-host research podcast script (~400 words) between **Host** (explaining key breakthroughs clearly) and **Critic** (probing limitations, trade-offs, and open questions) grounded in the attached sources. Keep dialogue natural for spoken TTS playback.",
             _ => "Analyze the attached documents."
         };
 

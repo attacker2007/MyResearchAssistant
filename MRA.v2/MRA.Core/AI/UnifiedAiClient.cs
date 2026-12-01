@@ -263,9 +263,14 @@ public sealed class UnifiedAiClient : IAiClient
     public async Task<(bool Ok, string Message)> TestConnectionAsync(AiProviderProfile profile, CancellationToken ct = default)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var endpoint = profile.Kind == AiProviderKind.Ollama
+            ? profile.BaseUrl.TrimEnd('/') + "/api/chat"
+            : profile.Kind == AiProviderKind.Anthropic
+                ? profile.BaseUrl.TrimEnd('/') + "/messages"
+                : profile.BaseUrl.TrimEnd('/') + "/chat/completions";
+
         try
         {
-            // Run an actual ultra-low-token completion against the exact configured model
             var probeProfile = new AiProviderProfile
             {
                 Id = profile.Id,
@@ -280,16 +285,59 @@ public sealed class UnifiedAiClient : IAiClient
 
             var reply = await CompleteAsync(probeProfile, [("user", "Reply with OK.")], "Respond with OK only.", ct);
             sw.Stop();
-            var snippet = reply.Length > 24 ? reply[..24] + "…" : reply;
+            var snippet = reply.Length > 28 ? reply[..28] + "…" : reply;
             return !string.IsNullOrWhiteSpace(reply)
-                ? (true, $"{profile.Model} responded in {sw.ElapsedMilliseconds} ms (\"{snippet}\").")
-                : (false, $"Model '{profile.Model}' returned an empty response after {sw.ElapsedMilliseconds} ms.");
+                ? (true, $"Connected to {profile.Model} in {sw.ElapsedMilliseconds} ms · Reply: \"{snippet}\"")
+                : (false, $"Endpoint: {endpoint}\nLatency: {sw.ElapsedMilliseconds} ms\nIssue: Empty response from '{profile.Model}'.\nTip: Verify the model name is exact and supports chat completions.");
         }
         catch (Exception ex)
         {
             sw.Stop();
-            return (false, ex.Message);
+            var rawErr = ExtractCleanApiError(ex.Message);
+            var tip = BuildDetailedDiagnosticTip(profile, rawErr, ex);
+            return (false, $"Failed after {sw.ElapsedMilliseconds} ms\nEndpoint: {endpoint}\nModel: {profile.Model}\nDetails: {rawErr}\n\nQuick Tips:\n{tip}");
         }
+    }
+
+    private static string ExtractCleanApiError(string msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg)) return "Unknown error";
+        try
+        {
+            var jsonStart = msg.IndexOf('{');
+            if (jsonStart >= 0)
+            {
+                using var doc = JsonDocument.Parse(msg[jsonStart..]);
+                if (doc.RootElement.TryGetProperty("error", out var err))
+                {
+                    if (err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m))
+                        return $"{msg[..jsonStart].Trim()} {m.GetString()}".Trim();
+                    if (err.ValueKind == JsonValueKind.String)
+                        return $"{msg[..jsonStart].Trim()} {err.GetString()}".Trim();
+                }
+            }
+        }
+        catch { }
+        return msg.Length > 220 ? msg[..220] + "…" : msg;
+    }
+
+    private static string BuildDetailedDiagnosticTip(AiProviderProfile profile, string err, Exception ex)
+    {
+        if (err.Contains("401") || err.Contains("403") || err.Contains("API key", StringComparison.OrdinalIgnoreCase) || err.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
+            return $"• Verify your {profile.Kind} API key (click 'Show' to check for spaces or typos).\n• Ensure your key has active quota/billing enabled.";
+        if (err.Contains("404") || err.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            return profile.Kind == AiProviderKind.Ollama
+                ? $"• Run `ollama pull {profile.Model}` in terminal, or check installed models with `ollama list`."
+                : $"• Model ID '{profile.Model}' was not recognized by {profile.Name}. Double-check the exact model slug.";
+        if (err.Contains("429") || err.Contains("quota", StringComparison.OrdinalIgnoreCase) || err.Contains("rate", StringComparison.OrdinalIgnoreCase))
+            return "• Rate limit or quota exceeded. Wait 15 seconds, check your provider billing, or switch to a free/local model.";
+        if (ex is HttpRequestException || err.Contains("refused", StringComparison.OrdinalIgnoreCase) || err.Contains("No such host", StringComparison.OrdinalIgnoreCase))
+            return profile.Kind == AiProviderKind.Ollama
+                ? "• Start Ollama (`ollama serve`).\n• From Android, use your PC's LAN IP (e.g. `http://192.168.1.x:11434`) and set `OLLAMA_HOST=0.0.0.0`."
+                : profile.Kind == AiProviderKind.LmStudio
+                    ? "• Open LM Studio → Developer / Local Server → click Start Server (default port 1234)."
+                    : "• Check your internet connection and verify the Base URL starts with `https://`.";
+        return "• Verify Base URL, Model ID, and network access, then test again.";
     }
 
     public async Task<List<string>> ListModelsAsync(AiProviderProfile profile, CancellationToken ct = default)

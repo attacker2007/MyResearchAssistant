@@ -75,20 +75,26 @@ public sealed class AppUpdateService
         if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
         await using var dst = File.Create(destinationFilePath);
 
-        var buffer = new byte[64 * 1024];
+        var buffer = new byte[256 * 1024]; // 256 KB buffer for faster throughput
         long readTotal = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var lastReportMs = 0L;
         int read;
         while ((read = await src.ReadAsync(buffer, ct)) > 0)
         {
             await dst.WriteAsync(buffer.AsMemory(0, read), ct);
             readTotal += read;
-            if (totalBytes > 0)
+            if (totalBytes > 0 && sw.ElapsedMilliseconds - lastReportMs >= 150)
             {
+                lastReportMs = sw.ElapsedMilliseconds;
                 var pct = (double)readTotal / totalBytes;
-                progress?.Report((pct, $"Downloading update... {pct * 100:F0}%"));
+                var mbDone = readTotal / (1024.0 * 1024.0);
+                var mbTotal = totalBytes / (1024.0 * 1024.0);
+                var mbPerSec = sw.Elapsed.TotalSeconds > 0.2 ? mbDone / sw.Elapsed.TotalSeconds : 0;
+                progress?.Report((pct, $"{mbDone:F1} / {mbTotal:F1} MB ({pct * 100:F0}%) · {mbPerSec:F1} MB/s"));
             }
         }
-        progress?.Report((1.0, "Download complete."));
+        progress?.Report((1.0, "Download complete. Launching updater..."));
         return destinationFilePath;
     }
 }

@@ -29,8 +29,10 @@
             <Style TargetType="Button">
                 <Setter Property="BackgroundColor" Value="{DynamicResource PrimaryColor}" />
                 <Setter Property="TextColor" Value="{DynamicResource PrimaryTextColor}" />
-                <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Padding" Value="14,10" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="12,5" />
+                <Setter Property="MinimumHeightRequest" Value="32" />
+                <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="FontAttributes" Value="Bold" />
             </Style>
 
@@ -38,12 +40,23 @@
                 <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
                 <Setter Property="PlaceholderColor" Value="{DynamicResource TextSecondaryColor}" />
                 <Setter Property="BackgroundColor" Value="{DynamicResource SurfaceElevatedColor}" />
+                <Setter Property="HeightRequest" Value="38" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+
+            <Style TargetType="Picker">
+                <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
+                <Setter Property="TitleColor" Value="{DynamicResource TextSecondaryColor}" />
+                <Setter Property="BackgroundColor" Value="{DynamicResource SurfaceElevatedColor}" />
+                <Setter Property="HeightRequest" Value="38" />
+                <Setter Property="FontSize" Value="13" />
             </Style>
 
             <Style TargetType="Editor">
                 <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
                 <Setter Property="PlaceholderColor" Value="{DynamicResource TextSecondaryColor}" />
                 <Setter Property="BackgroundColor" Value="{DynamicResource SurfaceElevatedColor}" />
+                <Setter Property="FontSize" Value="13" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

@@ -51,7 +51,9 @@ public sealed class PluginsPage : ContentPage
             Content = new VerticalStackLayout
             {
                 Padding = new Thickness(14),
-                Spacing = 12,
+                Spacing = 10,
+                MaximumWidthRequest = 860,
+                HorizontalOptions = LayoutOptions.Fill,
                 Children =
                 {
                     _titleLabel,

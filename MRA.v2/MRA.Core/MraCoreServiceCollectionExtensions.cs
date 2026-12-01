@@ -23,6 +23,7 @@ public static class MraCoreServiceCollectionExtensions
         });
         services.AddSingleton<IAiClient, UnifiedAiClient>();
         services.AddSingleton<OfflineFolderService>();
+        services.AddSingleton<FolderWatcherService>();
         services.AddSingleton<DocumentContextBuilder>();
         services.AddSingleton<OnlineResearchService>();
         services.AddSingleton<BasicAnalysisService>();

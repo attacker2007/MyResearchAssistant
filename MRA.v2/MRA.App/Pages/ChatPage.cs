@@ -38,9 +38,10 @@ public sealed class ChatPage : ContentPage
 
     private readonly ObservableCollection<FormattedChatMessageRow> _messages = [];
     private readonly Picker _sessionPicker = new() { Title = "Chat" };
-    private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
-    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
-    private readonly Button _deleteChatBtn = new() { Text = "✕", FontSize = 11, Padding = new Thickness(8, 5), CornerRadius = 6 };
+    private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+    private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+    private readonly Button _exportChatBtn = new() { Text = "Export .md", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
+    private readonly Button _deleteChatBtn = new() { Text = "✕", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 6 };
     private readonly Picker _modelPicker = new() { Title = "Model" };
 
     private readonly FlexLayout _attachmentsBar = new() { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
@@ -83,6 +84,8 @@ public sealed class ChatPage : ContentPage
         _emptyStateLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
         _renameChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         _renameChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _exportChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _exportChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         _deleteChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         _deleteChatBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
 
@@ -100,6 +103,7 @@ public sealed class ChatPage : ContentPage
             if (!string.IsNullOrWhiteSpace(title))
                 await _state.RenameActiveSessionAsync(title);
         };
+        _exportChatBtn.Clicked += async (_, _) => await ExportChatToObsidianMarkdownAsync();
         _deleteChatBtn.Clicked += async (_, _) =>
         {
             var confirm = await DisplayAlertAsync("Delete Chat", $"Delete '{_state.ActiveSession.Title}' and its messages?", "Delete", "Cancel");
@@ -147,16 +151,17 @@ public sealed class ChatPage : ContentPage
             })
         };
 
-        // Row 0: ChatGPT-style Session switcher + New/Rename/Delete
+        // Row 0: ChatGPT-style Session switcher + New/Rename/Export/Delete
         var sessionBar = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
             ColumnSpacing = 6
         };
         sessionBar.Add(_sessionPicker, 0, 0);
         sessionBar.Add(_newChatBtn, 1, 0);
         sessionBar.Add(_renameChatBtn, 2, 0);
-        sessionBar.Add(_deleteChatBtn, 3, 0);
+        sessionBar.Add(_exportChatBtn, 3, 0);
+        sessionBar.Add(_deleteChatBtn, 4, 0);
 
         // Analysis + active plugin chips strip
         var analysisScroll = new ScrollView
@@ -567,13 +572,57 @@ public sealed class ChatPage : ContentPage
             var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = $"assistant · {selected.FallbackTitle}", Content = res.Success ? res.ContentMarkdown : res.ErrorMessage ?? "Error" };
             _messages.Add(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
-            if (res.Success && selected.ActionId == "voice_brief")
+            if (res.Success && (selected.ActionId is "voice_brief" or "podcast_debate"))
                 _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);
         }
         catch (Exception ex)
         {
             await DisplayAlertAsync(_loc["Common_Error"], FriendlyErrorHelper.FormatAiError(ex, _state.ActiveProfile), _loc["Common_Close"]);
         }
+    }
+
+    private async Task ExportChatToObsidianMarkdownAsync()
+    {
+        if (_messages.Count == 0)
+        {
+            await DisplayAlertAsync("Export Markdown", "No messages in this chat to export yet.", _loc["Common_Close"]);
+            return;
+        }
+
+        var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
+        var sb = new StringBuilder();
+        sb.AppendLine("---");
+        sb.AppendLine($"title: \"{_state.ActiveSession.Title.Replace("\"", "'")}\"");
+        sb.AppendLine($"exported: {DateTime.Now:yyyy-MM-dd HH:mm}");
+        sb.AppendLine($"sources_count: {docs.Count}");
+        sb.AppendLine("tags: [mra, research]");
+        sb.AppendLine("---\n");
+        sb.AppendLine($"# {_state.ActiveSession.Title}\n");
+
+        if (docs.Count > 0)
+        {
+            sb.AppendLine("## Sources");
+            for (int i = 0; i < docs.Count; i++)
+                sb.AppendLine($"- [{i + 1}] **{docs[i].Title}** ({docs[i].Year?.ToString() ?? "n.d."})");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("## Conversation\n");
+        foreach (var row in _messages)
+        {
+            sb.AppendLine($"### {row.RoleLabel}");
+            sb.AppendLine(row.Message.Content);
+            sb.AppendLine();
+        }
+
+        var md = sb.ToString();
+        await Clipboard.Default.SetTextAsync(md);
+        var exportDir = System.IO.Path.Combine(FileSystem.AppDataDirectory, "exports");
+        Directory.CreateDirectory(exportDir);
+        var safeTitle = string.Concat(_state.ActiveSession.Title.Take(40).Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var outPath = System.IO.Path.Combine(exportDir, $"{safeTitle}_{DateTime.Now:yyyyMMdd_HHmm}.md");
+        await File.WriteAllTextAsync(outPath, md);
+        await DisplayAlertAsync("Exported to Markdown", $"Copied Obsidian Markdown to clipboard and saved to:\n{outPath}", _loc["Common_Close"]);
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";

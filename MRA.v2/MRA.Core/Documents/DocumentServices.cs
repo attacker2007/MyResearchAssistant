@@ -250,13 +250,14 @@ public sealed class DocumentContextBuilder
     public async Task<string> BuildContextAsync(
         IReadOnlyList<string> attachedDocumentIds,
         string userQuery,
-        int maxTotalChars = 8000,
+        int maxTotalChars = 6000,
+        int maxChunks = 8,
         CancellationToken ct = default)
     {
         if (attachedDocumentIds.Count == 0) return string.Empty;
 
         // Use chunk-level FTS5 retrieval first so multi-hundred-page textbooks never load into RAM!
-        var chunkHits = await _db.SearchChunksFtsAsync(userQuery, attachedDocumentIds, limit: 8, ct);
+        var chunkHits = await _db.SearchChunksFtsAsync(userQuery, attachedDocumentIds, limit: Math.Clamp(maxChunks, 1, 40), ct);
         var allMeta = await _db.GetDocumentsMetadataAsync(ct: ct);
         var metaById = allMeta.Where(d => attachedDocumentIds.Contains(d.Id))
             .Select((d, idx) => (Doc: d, Num: idx + 1))

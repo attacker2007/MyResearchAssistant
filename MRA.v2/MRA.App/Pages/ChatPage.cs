@@ -481,14 +481,20 @@ public sealed class ChatPage : ContentPage
         int estInputTokens = 0;
         try
         {
-            // Ultra-low-token strategy: last 4 turns (~900 chars max) + skip doc retrieval on trivial greetings
-            var recentHistory = _messages
-                .Where(m => m.Message.Role is "user" or "assistant")
-                .TakeLast(4)
-                .Select(m => (m.Message.Role, m.Message.Content.Length > 900 ? m.Message.Content[..900] : m.Message.Content))
-                .ToList();
+            var limits = await AiLimitsConfig.LoadAsync(_db);
 
-            var isTrivialGreeting = text.Length <= 14 && (
+            // Apply user-configured history window & character limits
+            var recentHistory = limits.MaxHistoryTurns == 0
+                ? new List<(string, string)> { ("user", text) }
+                : _messages
+                    .Where(m => m.Message.Role is "user" or "assistant")
+                    .TakeLast(limits.MaxHistoryTurns)
+                    .Select(m => (m.Message.Role, m.Message.Content.Length > limits.MaxCharsPerHistoryMessage
+                        ? m.Message.Content[..limits.MaxCharsPerHistoryMessage]
+                        : m.Message.Content))
+                    .ToList();
+
+            var isTrivialGreeting = limits.SkipContextOnGreetings && text.Length <= 14 && (
                 text.Equals("hi", StringComparison.OrdinalIgnoreCase) ||
                 text.Equals("hello", StringComparison.OrdinalIgnoreCase) ||
                 text.Equals("thanks", StringComparison.OrdinalIgnoreCase) ||
@@ -504,7 +510,12 @@ public sealed class ChatPage : ContentPage
                     if (!isTrivialGreeting && _state.ActiveSession.AttachedDocumentIds.Count > 0)
                     {
                         progress.Report((0.2, "Retrieving relevant sections..."));
-                        context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, maxTotalChars: 6000, ct: ct);
+                        context = await _contextBuilder.BuildContextAsync(
+                            _state.ActiveSession.AttachedDocumentIds,
+                            text,
+                            maxTotalChars: limits.MaxContextChars,
+                            maxChunks: limits.MaxChunksRetrieved,
+                            ct: ct);
                     }
                     var sysPrompt = string.IsNullOrWhiteSpace(context)
                         ? "You are a concise, precise research assistant. Use clean Markdown."

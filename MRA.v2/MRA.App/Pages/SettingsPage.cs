@@ -55,6 +55,13 @@ public sealed class SettingsPage : ContentPage
     private readonly Label _providersHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _appearanceHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _updatesHeader = new() { Text = "App Updates", FontSize = 16, FontAttributes = FontAttributes.Bold };
+    private readonly Entry _maxContextCharsEntry = new() { Keyboard = Keyboard.Numeric, Placeholder = "6000" };
+    private readonly Entry _maxHistoryTurnsEntry = new() { Keyboard = Keyboard.Numeric, Placeholder = "4" };
+    private readonly Entry _maxHistoryMsgCharsEntry = new() { Keyboard = Keyboard.Numeric, Placeholder = "900" };
+    private readonly Entry _maxChunksEntry = new() { Keyboard = Keyboard.Numeric, Placeholder = "8" };
+    private readonly Microsoft.Maui.Controls.Switch _skipGreetingsSwitch = new() { IsToggled = true };
+    private readonly Label _limitsEstimateLabel = new() { FontSize = 11.5 };
+    private readonly Button _saveLimitsBtn = new() { Text = "Save Limits", FontSize = 12, Padding = new Thickness(12, 6) };
     private readonly Microsoft.Maui.Controls.Switch _showStatsSwitch = new();
     private readonly VerticalStackLayout _statsBody = new() { Spacing = 6, IsVisible = false };
     private readonly Label _statsSummaryLabel = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
@@ -217,6 +224,46 @@ public sealed class SettingsPage : ContentPage
         });
         _updateTipLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
 
+        _limitsEstimateLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+        _saveLimitsBtn.Clicked += async (_, _) => await SaveLimitsAsync();
+
+        var ecoBtn = MakeLimitPresetBtn("Eco (Low Cost)", 4000, 3, 600, 5);
+        var balBtn = MakeLimitPresetBtn("Balanced", 8000, 6, 1000, 8);
+        var deepBtn = MakeLimitPresetBtn("Deep Context", 24000, 12, 2000, 16);
+
+        var limitsPresetsScroll = new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 38,
+            Content = new HorizontalStackLayout { Spacing = 6, VerticalOptions = LayoutOptions.Center, Children = { ecoBtn, balBtn, deepBtn } }
+        };
+
+        var skipRow = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 8
+        };
+        skipRow.Add(new Label { Text = "Skip doc context on short greetings (hi, ok, thanks)", FontSize = 12, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        skipRow.Add(_skipGreetingsSwitch, 1, 0);
+
+        var limitsCard = MakeSectionCard(new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children =
+            {
+                new Label { Text = "Context & History Limits", FontSize = 16, FontAttributes = FontAttributes.Bold },
+                limitsPresetsScroll,
+                MakeLabeledRow("Context Budget (chars):", _maxContextCharsEntry),
+                MakeLabeledRow("Chat History Turns:", _maxHistoryTurnsEntry),
+                MakeLabeledRow("Max Chars / Past Msg:", _maxHistoryMsgCharsEntry),
+                MakeLabeledRow("Max Retrieved Chunks:", _maxChunksEntry),
+                skipRow,
+                _limitsEstimateLabel,
+                _saveLimitsBtn
+            }
+        });
+
         _statsBody.Children.Add(_statsSummaryLabel);
         _statsBody.Children.Add(new HorizontalStackLayout { Spacing = 8, Children = { _refreshStatsBtn, _resetStatsBtn } });
 
@@ -242,7 +289,7 @@ public sealed class SettingsPage : ContentPage
                 Spacing = 12,
                 MaximumWidthRequest = 860,
                 HorizontalOptions = LayoutOptions.Fill,
-                Children = { providersCard, appearanceCard, updatesCard, advancedCard }
+                Children = { providersCard, limitsCard, appearanceCard, updatesCard, advancedCard }
             }
         };
 
@@ -264,6 +311,69 @@ public sealed class SettingsPage : ContentPage
         base.OnAppearing();
         RefreshAppearancePickers();
         await RefreshSavedProfilesAsync();
+        await LoadLimitsUiAsync();
+    }
+
+    private Button MakeLimitPresetBtn(string label, int ctxChars, int turns, int msgChars, int chunks)
+    {
+        var btn = new Button { Text = label, FontSize = 11, Padding = new Thickness(9, 4), CornerRadius = 10 };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        btn.Clicked += (_, _) =>
+        {
+            _maxContextCharsEntry.Text = ctxChars.ToString();
+            _maxHistoryTurnsEntry.Text = turns.ToString();
+            _maxHistoryMsgCharsEntry.Text = msgChars.ToString();
+            _maxChunksEntry.Text = chunks.ToString();
+            UpdateLimitsEstimateLabel();
+        };
+        return btn;
+    }
+
+    private static Grid MakeLabeledRow(string labelText, View input)
+    {
+        var g = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(110)],
+            ColumnSpacing = 8
+        };
+        g.Add(new Label { Text = labelText, FontSize = 12.5, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        g.Add(input, 1, 0);
+        return g;
+    }
+
+    private async Task LoadLimitsUiAsync()
+    {
+        var cfg = await AiLimitsConfig.LoadAsync(_db);
+        _maxContextCharsEntry.Text = cfg.MaxContextChars.ToString();
+        _maxHistoryTurnsEntry.Text = cfg.MaxHistoryTurns.ToString();
+        _maxHistoryMsgCharsEntry.Text = cfg.MaxCharsPerHistoryMessage.ToString();
+        _maxChunksEntry.Text = cfg.MaxChunksRetrieved.ToString();
+        _skipGreetingsSwitch.IsToggled = cfg.SkipContextOnGreetings;
+        UpdateLimitsEstimateLabel();
+    }
+
+    private void UpdateLimitsEstimateLabel()
+    {
+        var ctx = int.TryParse(_maxContextCharsEntry.Text, out var c) ? Math.Clamp(c, 1000, 120000) : 6000;
+        var turns = int.TryParse(_maxHistoryTurnsEntry.Text, out var t) ? Math.Clamp(t, 0, 50) : 4;
+        var msgC = int.TryParse(_maxHistoryMsgCharsEntry.Text, out var m) ? Math.Clamp(m, 150, 12000) : 900;
+        _limitsEstimateLabel.Text = $"Est. max prompt budget: ~{ctx / 4:N0} context tokens + up to ~{(turns * msgC) / 4:N0} history tokens";
+    }
+
+    private async Task SaveLimitsAsync()
+    {
+        var cfg = new AiLimitsConfig
+        {
+            MaxContextChars = int.TryParse(_maxContextCharsEntry.Text, out var c) ? c : 6000,
+            MaxHistoryTurns = int.TryParse(_maxHistoryTurnsEntry.Text, out var t) ? t : 4,
+            MaxCharsPerHistoryMessage = int.TryParse(_maxHistoryMsgCharsEntry.Text, out var m) ? m : 900,
+            MaxChunksRetrieved = int.TryParse(_maxChunksEntry.Text, out var ch) ? ch : 8,
+            SkipContextOnGreetings = _skipGreetingsSwitch.IsToggled
+        };
+        await cfg.SaveAsync(_db);
+        await LoadLimitsUiAsync();
+        _limitsEstimateLabel.Text = $"✓ Saved! {_limitsEstimateLabel.Text}";
     }
 
     private void ApplyLocalization()

@@ -28,6 +28,15 @@ public static class MarkdownLatexFormatter
         (@"\\text\{([^{}]+)\}", "$1"), (@"\\mathrm\{([^{}]+)\}", "$1"), (@"\\mathbf\{([^{}]+)\}", "$1")
     ];
 
+    private static readonly (Regex Regex, string Replacement)[] CompiledLatexMap = LatexMap
+        .Select(x => (new Regex(x.Pattern, RegexOptions.Compiled), x.Replacement))
+        .ToArray();
+
+    private static readonly Regex HeadingRegex = new(@"^(#{1,3})\s+(.*)$", RegexOptions.Compiled);
+    private static readonly Regex BulletRegex = new(@"^\s*[-*]\s+(.*)$", RegexOptions.Compiled);
+    private static readonly Regex InlineTokenRegex = new(@"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)", RegexOptions.Compiled);
+    private static readonly Regex LatexBlockRegex = new(@"\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$", RegexOptions.Compiled);
+
     public static FormattedString Format(string rawText, Color? primaryColor = null, Color? accentColor = null)
     {
         var fs = new FormattedString();
@@ -58,7 +67,7 @@ public static class MarkdownLatexFormatter
                 continue;
             }
 
-            var headingMatch = Regex.Match(line, @"^(#{1,3})\s+(.*)$");
+            var headingMatch = HeadingRegex.Match(line);
             if (headingMatch.Success)
             {
                 var level = headingMatch.Groups[1].Value.Length;
@@ -72,7 +81,7 @@ public static class MarkdownLatexFormatter
                 continue;
             }
 
-            var bulletMatch = Regex.Match(line, @"^\s*[-*]\s+(.*)$");
+            var bulletMatch = BulletRegex.Match(line);
             if (bulletMatch.Success)
             {
                 fs.Spans.Add(new Span { Text = "  • ", FontAttributes = FontAttributes.Bold, TextColor = accentColor });
@@ -92,9 +101,8 @@ public static class MarkdownLatexFormatter
 
     private static void AppendInlineSpans(FormattedString fs, string line, Color? accentColor)
     {
-        var tokenRegex = new Regex(@"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)");
         int lastIdx = 0;
-        foreach (Match m in tokenRegex.Matches(line))
+        foreach (Match m in InlineTokenRegex.Matches(line))
         {
             if (m.Index > lastIdx)
                 fs.Spans.Add(new Span { Text = line[lastIdx..m.Index] });
@@ -115,12 +123,12 @@ public static class MarkdownLatexFormatter
 
     public static string ConvertLatex(string input)
     {
-        // Unwrap $$...$$ and $...$ and convert LaTeX commands to clean Unicode math
-        return Regex.Replace(input, @"\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$", m =>
+        if (!input.Contains('$')) return input;
+        return LatexBlockRegex.Replace(input, m =>
         {
             var expr = m.Groups[1].Success ? m.Groups[1].Value.Trim() : m.Groups[2].Value.Trim();
-            foreach (var (pat, rep) in LatexMap)
-                expr = Regex.Replace(expr, pat, rep);
+            foreach (var (rx, rep) in CompiledLatexMap)
+                expr = rx.Replace(expr, rep);
             expr = expr.Replace("{", "").Replace("}", "");
             return m.Groups[1].Success ? $"\n    {expr}\n" : expr;
         });

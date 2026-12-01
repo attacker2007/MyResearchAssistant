@@ -60,6 +60,7 @@ public sealed class ChatPage : ContentPage
     private int _loadedMessageCount = -1;
     private bool _suppressSessionChange;
     private bool _isBusy;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     public ChatPage(
         MraDatabase db,
@@ -207,12 +208,20 @@ public sealed class ChatPage : ContentPage
             ]
         };
 
+        // Keep _attachDocsBtn and _clearDocsBtn permanently mounted outside _attachmentsBar so WinUI 3 NEVER hits duplicate-parent 0xc000027b crashes!
+        var attachmentsRow = new HorizontalStackLayout
+        {
+            Spacing = 6,
+            VerticalOptions = LayoutOptions.Center,
+            Children = { _attachDocsBtn, _clearDocsBtn, _attachmentsBar }
+        };
+
         var attachmentsScroll = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
             HeightRequest = 38,
-            Content = _attachmentsBar
+            Content = attachmentsRow
         };
 
         root.Add(sessionRow, 0, 0);
@@ -295,37 +304,43 @@ public sealed class ChatPage : ContentPage
 
     private async Task RefreshStateAsync()
     {
-        _sessions = await Task.Run(() => _state.GetAllSessionsAsync());
-        _suppressSessionChange = true;
+        if (!await _refreshLock.WaitAsync(0)) return;
         try
         {
-            _sessionPicker.ItemsSource = _sessions.Select(s => s.Title).ToList();
-            var sIdx = _sessions.FindIndex(s => s.Id == _state.ActiveSession.Id);
-            if (sIdx >= 0) _sessionPicker.SelectedIndex = sIdx;
+            _sessions = await Task.Run(() => _state.GetAllSessionsAsync());
+            _suppressSessionChange = true;
+            try
+            {
+                _sessionPicker.ItemsSource = _sessions.Select(s => s.Title).ToList();
+                var sIdx = _sessions.FindIndex(s => s.Id == _state.ActiveSession.Id);
+                if (sIdx >= 0) _sessionPicker.SelectedIndex = sIdx;
+            }
+            finally { _suppressSessionChange = false; }
+
+            _profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
+            _modelPicker.ItemsSource = _profiles.Select(p => $"{p.Name} ({p.Model})").ToList();
+            var activeIdx = _profiles.FindIndex(p => p.Id == _state.ActiveProfile?.Id);
+            if (activeIdx >= 0) _modelPicker.SelectedIndex = activeIdx;
+            else if (_profiles.Count > 0) _modelPicker.SelectedIndex = 0;
+
+            await RefreshAttachmentsAsync();
+            await LoadSessionMessagesAsync();
         }
-        finally { _suppressSessionChange = false; }
-
-        _profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
-        _modelPicker.ItemsSource = _profiles.Select(p => $"{p.Name} ({p.Model})").ToList();
-        var activeIdx = _profiles.FindIndex(p => p.Id == _state.ActiveProfile?.Id);
-        if (activeIdx >= 0) _modelPicker.SelectedIndex = activeIdx;
-        else if (_profiles.Count > 0) _modelPicker.SelectedIndex = 0;
-
-        await RefreshAttachmentsAsync();
-        await LoadSessionMessagesAsync();
+        finally
+        {
+            _refreshLock.Release();
+        }
     }
 
     private async Task RefreshAttachmentsAsync()
     {
-        _attachmentsBar.Children.Clear();
-        _attachmentsBar.Children.Add(_attachDocsBtn);
-
+        // Always fetch data BEFORE mutating UI children so there is never an async yield mid-mutation
         var attachedIds = _state.ActiveSession.AttachedDocumentIds.ToHashSet();
         var allMeta = await Task.Run(() => _db.GetDocumentsMetadataAsync());
         var docs = allMeta.Where(d => attachedIds.Contains(d.Id)).ToList();
 
         _clearDocsBtn.IsVisible = docs.Count > 0;
-        if (docs.Count > 0) _attachmentsBar.Children.Add(_clearDocsBtn);
+        _attachmentsBar.Children.Clear();
 
         foreach (var doc in docs)
         {
@@ -466,23 +481,34 @@ public sealed class ChatPage : ContentPage
         int estInputTokens = 0;
         try
         {
-            // Token-optimized: send compact chunk FTS5 context + sliding window of last 6 turns only
+            // Ultra-low-token strategy: last 4 turns (~900 chars max) + skip doc retrieval on trivial greetings
             var recentHistory = _messages
                 .Where(m => m.Message.Role is "user" or "assistant")
-                .TakeLast(6)
-                .Select(m => (m.Message.Role, m.Message.Content.Length > 1200 ? m.Message.Content[..1200] : m.Message.Content))
+                .TakeLast(4)
+                .Select(m => (m.Message.Role, m.Message.Content.Length > 900 ? m.Message.Content[..900] : m.Message.Content))
                 .ToList();
+
+            var isTrivialGreeting = text.Length <= 14 && (
+                text.Equals("hi", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("hello", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("thanks", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("thank you", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("ok", StringComparison.OrdinalIgnoreCase));
 
             var answer = await _bg.EnqueueAsync(
                 $"Chat ({profile!.Model})",
                 "AI",
                 async (progress, ct) =>
                 {
-                    progress.Report((0.2, "Retrieving relevant sections..."));
-                    var context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, maxTotalChars: 8000, ct: ct);
+                    var context = string.Empty;
+                    if (!isTrivialGreeting && _state.ActiveSession.AttachedDocumentIds.Count > 0)
+                    {
+                        progress.Report((0.2, "Retrieving relevant sections..."));
+                        context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, maxTotalChars: 6000, ct: ct);
+                    }
                     var sysPrompt = string.IsNullOrWhiteSpace(context)
-                        ? "You are a concise, precise research assistant. Use clean Markdown formatting."
-                        : $"You are a concise research assistant. Answer using the sources below and cite [1], [2].\n\n{context}";
+                        ? "You are a concise, precise research assistant. Use clean Markdown."
+                        : $"Answer concisely using the sources below; cite [1], [2].\n\n{context}";
 
                     estInputTokens = (sysPrompt.Length + recentHistory.Sum(h => h.Item2.Length)) / 4;
                     progress.Report((0.45, $"Waiting for {profile.Model}..."));

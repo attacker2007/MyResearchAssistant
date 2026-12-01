@@ -99,14 +99,17 @@ public sealed class DocumentsPage : ContentPage
     private readonly CollectionView _previewList;
     private readonly CollectionView _offlineList;
 
-    // Online controls (no Picker.Title so WinUI ComboBox stays single-row and never clips!)
+    // Online controls (clean Search Card + Search In location + expandable friendly filters)
     private readonly Entry _searchEntry = new();
     private readonly Button _searchBtn = new();
-    private readonly Picker _sourcePicker = new() { WidthRequest = 110, VerticalOptions = LayoutOptions.Center };
-    private readonly Picker _sortPicker = new() { WidthRequest = 115, VerticalOptions = LayoutOptions.Center };
-    private readonly Entry _fromYearEntry = new() { Placeholder = "From Yr", Keyboard = Keyboard.Numeric, WidthRequest = 74 };
-    private readonly Entry _toYearEntry = new() { Placeholder = "To Yr", Keyboard = Keyboard.Numeric, WidthRequest = 74 };
+    private readonly Button _toggleFiltersBtn = new() { Text = "Filters ▾", FontSize = 12, Padding = new Thickness(10, 6), CornerRadius = 8 };
+    private readonly Picker _searchInPicker = new() { WidthRequest = 112, VerticalOptions = LayoutOptions.Center };
+    private readonly Picker _sourcePicker = new() { WidthRequest = 108, VerticalOptions = LayoutOptions.Center };
+    private readonly Picker _sortPicker = new() { WidthRequest = 112, VerticalOptions = LayoutOptions.Center };
+    private readonly Entry _fromYearEntry = new() { Placeholder = "From", Keyboard = Keyboard.Numeric, WidthRequest = 68 };
+    private readonly Entry _toYearEntry = new() { Placeholder = "To", Keyboard = Keyboard.Numeric, WidthRequest = 68 };
     private readonly CheckBox _oaCheck = new();
+    private readonly Border _filtersCard = new() { IsVisible = false, StrokeShape = new RoundRectangle { CornerRadius = 10 }, StrokeThickness = 1, Padding = new Thickness(10, 8) };
     private readonly Button _backToSearchBtn = new() { Text = "← Back to Search Results", IsVisible = false, FontSize = 12, Padding = new Thickness(10, 6) };
     private readonly Button _loadMoreBtn = new() { Text = "Load More Papers", IsVisible = false, FontSize = 12, Padding = new Thickness(12, 8) };
     private readonly CollectionView _onlineList;
@@ -296,11 +299,21 @@ public sealed class DocumentsPage : ContentPage
         _offlinePanel.Add(_previewList, 0, 3);
         _offlinePanel.Add(_offlineList, 0, 4);
 
-        // ── Online Panel (Fast Virtualized Cards, NO FlexLayout!) ─────────────
+        // ── Online Panel (Friendly Search Card + Search In + Quick Presets) ───
+        _searchInPicker.ItemsSource = new List<string> { "All Fields", "Title", "Abstract", "Author", "DOI" };
+        _searchInPicker.SelectedIndex = 0;
         _sourcePicker.ItemsSource = new List<string> { "All", "OpenAlex", "arXiv", "CrossRef" };
         _sourcePicker.SelectedIndex = 0;
         _sortPicker.ItemsSource = new List<string> { "Relevance", "Citations", "Newest", "Oldest" };
         _sortPicker.SelectedIndex = 0;
+
+        _toggleFiltersBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _toggleFiltersBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _toggleFiltersBtn.Clicked += (_, _) =>
+        {
+            _filtersCard.IsVisible = !_filtersCard.IsVisible;
+            _toggleFiltersBtn.Text = _filtersCard.IsVisible ? "Filters ▴" : "Filters ▾";
+        };
 
         _searchBtn.Clicked += async (_, _) => await SearchOnlineAsync(reset: true);
         _searchEntry.Completed += async (_, _) => await SearchOnlineAsync(reset: true);
@@ -309,40 +322,80 @@ public sealed class DocumentsPage : ContentPage
 
         var searchBar = new Grid
         {
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
-            ColumnSpacing = 8
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 6
         };
         searchBar.Add(_searchEntry, 0, 0);
-        searchBar.Add(_searchBtn, 1, 0);
+        searchBar.Add(_toggleFiltersBtn, 1, 0);
+        searchBar.Add(_searchBtn, 2, 0);
 
         var oaRow = new HorizontalStackLayout
         {
             Spacing = 2,
             VerticalOptions = LayoutOptions.Center,
-            Children = { _oaCheck, new Label { Text = "OA PDF", FontSize = 12, VerticalOptions = LayoutOptions.Center } }
+            Children = { _oaCheck, new Label { Text = "Open Access PDF", FontSize = 12, VerticalOptions = LayoutOptions.Center } }
         };
 
-        var filtersBar = new ScrollView
+        var presetRecent = MakePresetChip("Last 3 Years", () => { _fromYearEntry.Text = (DateTime.Now.Year - 3).ToString(); _toYearEntry.Text = ""; });
+        var presetCited = MakePresetChip("Most Cited", () => { _sortPicker.SelectedIndex = 1; });
+        var presetOa = MakePresetChip("OA PDFs", () => { _oaCheck.IsChecked = true; });
+        var presetReset = MakePresetChip("Reset", () =>
         {
-            Orientation = ScrollOrientation.Horizontal,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            HeightRequest = 44,
-            Content = new HorizontalStackLayout
+            _searchInPicker.SelectedIndex = 0;
+            _sourcePicker.SelectedIndex = 0;
+            _sortPicker.SelectedIndex = 0;
+            _fromYearEntry.Text = "";
+            _toYearEntry.Text = "";
+            _oaCheck.IsChecked = false;
+        });
+
+        _filtersCard.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+        _filtersCard.SetDynamicResource(Border.StrokeProperty, "BorderColor");
+        _filtersCard.Content = new VerticalStackLayout
+        {
+            Spacing = 6,
+            Children =
             {
-                Spacing = 8,
-                VerticalOptions = LayoutOptions.Center,
-                Children =
+                new ScrollView
                 {
-                    new Label { Text = "Source:", FontSize = 12, VerticalOptions = LayoutOptions.Center },
-                    _sourcePicker,
-                    new Label { Text = "Sort:", FontSize = 12, VerticalOptions = LayoutOptions.Center },
-                    _sortPicker,
-                    _fromYearEntry,
-                    _toYearEntry,
-                    oaRow
+                    Orientation = ScrollOrientation.Horizontal,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+                    HeightRequest = 42,
+                    Content = new HorizontalStackLayout
+                    {
+                        Spacing = 8,
+                        VerticalOptions = LayoutOptions.Center,
+                        Children =
+                        {
+                            new Label { Text = "In:", FontSize = 12, VerticalOptions = LayoutOptions.Center }, _searchInPicker,
+                            new Label { Text = "Source:", FontSize = 12, VerticalOptions = LayoutOptions.Center }, _sourcePicker,
+                            new Label { Text = "Sort:", FontSize = 12, VerticalOptions = LayoutOptions.Center }, _sortPicker
+                        }
+                    }
+                },
+                new ScrollView
+                {
+                    Orientation = ScrollOrientation.Horizontal,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+                    HeightRequest = 40,
+                    Content = new HorizontalStackLayout
+                    {
+                        Spacing = 8,
+                        VerticalOptions = LayoutOptions.Center,
+                        Children =
+                        {
+                            new Label { Text = "Years:", FontSize = 12, VerticalOptions = LayoutOptions.Center },
+                            _fromYearEntry,
+                            new Label { Text = "–", FontSize = 12, VerticalOptions = LayoutOptions.Center },
+                            _toYearEntry,
+                            oaRow,
+                            presetRecent, presetCited, presetOa, presetReset
+                        }
+                    }
                 }
             }
         };
+        var filtersBar = _filtersCard;
 
         _onlineList = new CollectionView
         {
@@ -572,6 +625,15 @@ public sealed class DocumentsPage : ContentPage
         _activeFolderFilter = name.Trim();
         await ReloadOfflineDocsAsync();
         _statusLabel.Text = $"Created folder '{name.Trim()}'.";
+    }
+
+    private static Button MakePresetChip(string label, Action onClick)
+    {
+        var btn = new Button { Text = label, FontSize = 11, Padding = new Thickness(8, 3), CornerRadius = 10 };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        btn.Clicked += (_, _) => onClick();
+        return btn;
     }
 
     private Button MakeSmallActionBtn(string locKey, Func<OnlinePaperRow, Task> handler)
@@ -866,6 +928,7 @@ public sealed class DocumentsPage : ContentPage
         var opts = new OnlineSearchOptions
         {
             Source = _sourcePicker.SelectedItem?.ToString() ?? "All",
+            SearchIn = _searchInPicker.SelectedItem?.ToString() ?? "All Fields",
             SortBy = _sortPicker.SelectedItem?.ToString() ?? "Relevance",
             FromYear = int.TryParse(_fromYearEntry.Text, out var fy) ? fy : null,
             ToYear = int.TryParse(_toYearEntry.Text, out var ty) ? ty : null,

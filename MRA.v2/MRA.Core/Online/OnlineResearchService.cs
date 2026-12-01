@@ -9,6 +9,7 @@ namespace MRA.Core.Online;
 public sealed class OnlineSearchOptions
 {
     public string Source { get; set; } = "All"; // All, OpenAlex, arXiv, CrossRef
+    public string SearchIn { get; set; } = "All Fields"; // All Fields, Title, Abstract, Author, DOI
     public string SortBy { get; set; } = "Relevance"; // Relevance, Citations, Newest, Oldest
     public int? FromYear { get; set; }
     public int? ToYear { get; set; }
@@ -407,6 +408,26 @@ public sealed class OnlineResearchService
         if (options.ToYear.HasValue) filters.Add($"to_publication_date:{options.ToYear.Value}-12-31");
         if (options.OpenAccessOnly) filters.Add("is_oa:true");
 
+        var searchParam = "";
+        switch (options.SearchIn)
+        {
+            case "Title":
+                filters.Add($"title.search:{query}");
+                break;
+            case "Abstract":
+                filters.Add($"abstract.search:{query}");
+                break;
+            case "Author":
+                filters.Add($"raw_author_name.search:{query}");
+                break;
+            case "DOI":
+                filters.Add($"doi:{query.Replace("https://doi.org/", "", StringComparison.OrdinalIgnoreCase).Trim()}");
+                break;
+            default:
+                searchParam = $"search={Uri.EscapeDataString(query)}&";
+                break;
+        }
+
         var sortParam = options.SortBy switch
         {
             "Citations" => "&sort=cited_by_count:desc",
@@ -416,7 +437,7 @@ public sealed class OnlineResearchService
         };
 
         var filterParam = filters.Count > 0 ? $"&filter={Uri.EscapeDataString(string.Join(",", filters))}" : "";
-        var url = $"https://api.openalex.org/works?search={Uri.EscapeDataString(query)}&page={page}&per-page={perPage}{filterParam}{sortParam}&mailto=research@mra.local";
+        var url = $"https://api.openalex.org/works?{searchParam}page={page}&per-page={perPage}{filterParam}{sortParam}&mailto=research@mra.local";
         return await FetchOpenAlexListAsync(url, ct);
     }
 
@@ -530,7 +551,14 @@ public sealed class OnlineResearchService
         try
         {
             var start = (page - 1) * perPage;
-            var url = $"https://export.arxiv.org/api/query?search_query=all:{Uri.EscapeDataString(query)}&start={start}&max_results={Math.Min(perPage, 30)}";
+            var arxivPrefix = options.SearchIn switch
+            {
+                "Title" => "ti:",
+                "Abstract" => "abs:",
+                "Author" => "au:",
+                _ => "all:"
+            };
+            var url = $"https://export.arxiv.org/api/query?search_query={arxivPrefix}{Uri.EscapeDataString(query)}&start={start}&max_results={Math.Min(perPage, 30)}";
             using var resp = await _http.GetAsync(url, ct);
             if (!resp.IsSuccessStatusCode) return (results, 0);
             var xml = await resp.Content.ReadAsStringAsync(ct);
@@ -583,7 +611,13 @@ public sealed class OnlineResearchService
         try
         {
             var offset = (page - 1) * perPage;
-            var url = $"https://api.crossref.org/works?query={Uri.EscapeDataString(query)}&rows={Math.Min(perPage, 30)}&offset={offset}";
+            var crParam = options.SearchIn switch
+            {
+                "Title" => $"query.title={Uri.EscapeDataString(query)}",
+                "Author" => $"query.author={Uri.EscapeDataString(query)}",
+                _ => $"query={Uri.EscapeDataString(query)}"
+            };
+            var url = $"https://api.crossref.org/works?{crParam}&rows={Math.Min(perPage, 30)}&offset={offset}";
             using var resp = await _http.GetAsync(url, ct);
             if (!resp.IsSuccessStatusCode) return (results, 0);
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));

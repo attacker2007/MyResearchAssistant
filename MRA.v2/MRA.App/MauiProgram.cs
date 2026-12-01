@@ -18,7 +18,8 @@ public static class MauiProgram
 #endif
 
         var dbPath = Path.Combine(FileSystem.AppDataDirectory, "mra_v2.db");
-        builder.Services.AddMraCore(dbPath, maxBackgroundConcurrency: 4);
+        // Max concurrency 2 keeps low-end Windows 10 laptops and budget Android devices responsive
+        builder.Services.AddMraCore(dbPath, maxBackgroundConcurrency: 2);
 
         builder.Services.AddSingleton<LocalizationService>();
         builder.Services.AddSingleton<ThemeService>();

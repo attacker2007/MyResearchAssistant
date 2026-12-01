@@ -55,7 +55,7 @@ public sealed class SettingsPage : ContentPage
     private readonly Label _providersHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _appearanceHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _updatesHeader = new() { Text = "App Updates", FontSize = 16, FontAttributes = FontAttributes.Bold };
-    private readonly Switch _showStatsSwitch = new();
+    private readonly Microsoft.Maui.Controls.Switch _showStatsSwitch = new();
     private readonly VerticalStackLayout _statsBody = new() { Spacing = 6, IsVisible = false };
     private readonly Label _statsSummaryLabel = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
     private readonly Button _refreshStatsBtn = new() { Text = "Refresh", FontSize = 11, Padding = new Thickness(10, 4), CornerRadius = 6 };

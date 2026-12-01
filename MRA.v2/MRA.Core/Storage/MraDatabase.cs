@@ -120,6 +120,34 @@ public sealed class MraDatabase : IDisposable
                 folder_path TEXT PRIMARY KEY,
                 last_synced_utc TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS document_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                doc_id TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                page_range TEXT NOT NULL DEFAULT '',
+                heading TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+            );
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts USING fts5(
+                chunk_id UNINDEXED,
+                doc_id UNINDEXED,
+                heading,
+                content
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_usage_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_utc TEXT NOT NULL,
+                provider_name TEXT NOT NULL,
+                model TEXT NOT NULL,
+                est_input_tokens INTEGER NOT NULL,
+                est_output_tokens INTEGER NOT NULL,
+                latency_ms INTEGER NOT NULL,
+                success INTEGER NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -200,8 +228,60 @@ public sealed class MraDatabase : IDisposable
                 insFts.Parameters.AddWithValue("$title", doc.Title);
                 insFts.Parameters.AddWithValue("$authors", doc.Authors);
                 insFts.Parameters.AddWithValue("$abstract", doc.Abstract);
-                insFts.Parameters.AddWithValue("$full_text", doc.FullText);
+                // Cap main FTS full_text at 120K chars; large textbooks are fully indexed via document_chunks_fts!
+                insFts.Parameters.AddWithValue("$full_text", doc.FullText.Length > 120000 ? doc.FullText[..120000] : doc.FullText);
                 await insFts.ExecuteNonQueryAsync(ct);
+            }
+
+            // Rebuild indexed chunks for fast textbook / large-file retrieval
+            using (var delChunkFts = conn.CreateCommand())
+            {
+                delChunkFts.Transaction = tx;
+                delChunkFts.CommandText = "DELETE FROM document_chunks_fts WHERE doc_id = $id;";
+                delChunkFts.Parameters.AddWithValue("$id", doc.Id);
+                await delChunkFts.ExecuteNonQueryAsync(ct);
+            }
+            using (var delChunks = conn.CreateCommand())
+            {
+                delChunks.Transaction = tx;
+                delChunks.CommandText = "DELETE FROM document_chunks WHERE doc_id = $id;";
+                delChunks.Parameters.AddWithValue("$id", doc.Id);
+                await delChunks.ExecuteNonQueryAsync(ct);
+            }
+
+            var chunks = BuildDocumentChunks(doc.FullText);
+            for (int ci = 0; ci < chunks.Count; ci++)
+            {
+                var (pageRange, heading, body) = chunks[ci];
+                long chunkRowId;
+                using (var insChunk = conn.CreateCommand())
+                {
+                    insChunk.Transaction = tx;
+                    insChunk.CommandText = """
+                        INSERT INTO document_chunks (doc_id, chunk_index, page_range, heading, content)
+                        VALUES ($docId, $idx, $pr, $hd, $body);
+                        SELECT last_insert_rowid();
+                        """;
+                    insChunk.Parameters.AddWithValue("$docId", doc.Id);
+                    insChunk.Parameters.AddWithValue("$idx", ci);
+                    insChunk.Parameters.AddWithValue("$pr", pageRange);
+                    insChunk.Parameters.AddWithValue("$hd", heading);
+                    insChunk.Parameters.AddWithValue("$body", body);
+                    chunkRowId = Convert.ToInt64(await insChunk.ExecuteScalarAsync(ct));
+                }
+                using (var insChunkFts = conn.CreateCommand())
+                {
+                    insChunkFts.Transaction = tx;
+                    insChunkFts.CommandText = """
+                        INSERT INTO document_chunks_fts (chunk_id, doc_id, heading, content)
+                        VALUES ($cid, $docId, $hd, $body);
+                        """;
+                    insChunkFts.Parameters.AddWithValue("$cid", chunkRowId);
+                    insChunkFts.Parameters.AddWithValue("$docId", doc.Id);
+                    insChunkFts.Parameters.AddWithValue("$hd", heading);
+                    insChunkFts.Parameters.AddWithValue("$body", body);
+                    await insChunkFts.ExecuteNonQueryAsync(ct);
+                }
             }
 
             tx.Commit();
@@ -220,6 +300,219 @@ public sealed class MraDatabase : IDisposable
         cmd.Parameters.AddWithValue("$path", filePath);
         using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? ReadDocument(reader) : null;
+    }
+
+    /// <summary>
+    /// Fast metadata-only query (omits multi-MB full_text) so listing libraries with large textbooks stays instant and low-RAM.
+    /// </summary>
+    public async Task<List<ResearchDocument>> GetDocumentsMetadataAsync(string? folderRoot = null, CancellationToken ct = default)
+    {
+        var results = new List<ResearchDocument>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        const string cols = "id, title, authors, year, source_kind, file_type, file_path, folder_root, doi, external_id, source_url, pdf_url, abstract, '' AS full_text, citation_count, content_hash, added_utc";
+        if (string.IsNullOrWhiteSpace(folderRoot))
+        {
+            cmd.CommandText = $"SELECT {cols} FROM documents ORDER BY added_utc DESC;";
+        }
+        else
+        {
+            cmd.CommandText = $"SELECT {cols} FROM documents WHERE folder_root = $folder ORDER BY title ASC;";
+            cmd.Parameters.AddWithValue("$folder", folderRoot);
+        }
+        using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            results.Add(ReadDocument(reader));
+        return results;
+    }
+
+    public async Task<ResearchDocument?> GetDocumentByIdAsync(string docId, CancellationToken ct = default)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT * FROM documents WHERE id = $id LIMIT 1;";
+        cmd.Parameters.AddWithValue("$id", docId);
+        using var reader = await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? ReadDocument(reader) : null;
+    }
+
+    public async Task<List<(string DocumentId, string PageRange, string Heading, string Content)>> SearchChunksFtsAsync(
+        string query,
+        IEnumerable<string> restrictToDocIds,
+        int limit = 10,
+        CancellationToken ct = default)
+    {
+        var sanitized = SanitizeFtsQuery(query);
+        var restricted = restrictToDocIds.Distinct().ToList();
+        if (restricted.Count == 0) return [];
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        var names = restricted.Select((_, i) => $"$d{i}").ToList();
+        for (int i = 0; i < restricted.Count; i++)
+            cmd.Parameters.AddWithValue(names[i], restricted[i]);
+
+        if (!string.IsNullOrWhiteSpace(sanitized))
+        {
+            cmd.CommandText = $"""
+                SELECT c.doc_id, c.page_range, c.heading, c.content
+                FROM document_chunks_fts f
+                JOIN document_chunks c ON c.id = f.chunk_id
+                WHERE document_chunks_fts MATCH $q AND f.doc_id IN ({string.Join(",", names)})
+                ORDER BY bm25(document_chunks_fts)
+                LIMIT $limit;
+                """;
+            cmd.Parameters.AddWithValue("$q", sanitized);
+            cmd.Parameters.AddWithValue("$limit", limit);
+        }
+        else
+        {
+            cmd.CommandText = $"""
+                SELECT doc_id, page_range, heading, content
+                FROM document_chunks
+                WHERE doc_id IN ({string.Join(",", names)}) AND chunk_index = 0
+                LIMIT $limit;
+                """;
+            cmd.Parameters.AddWithValue("$limit", limit);
+        }
+
+        var hits = new List<(string, string, string, string)>();
+        try
+        {
+            using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                hits.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+        }
+        catch (SqliteException) { }
+        return hits;
+    }
+
+    // ── AI Usage Stats ────────────────────────────────────────────────────────
+
+    public async Task RecordAiUsageAsync(
+        string providerName, string model, int estInputTokens, int estOutputTokens, long latencyMs, bool success, CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO ai_usage_stats (timestamp_utc, provider_name, model, est_input_tokens, est_output_tokens, latency_ms, success)
+                VALUES ($t, $p, $m, $in, $out, $lat, $ok);
+                """;
+            cmd.Parameters.AddWithValue("$t", DateTime.UtcNow.ToString("O"));
+            cmd.Parameters.AddWithValue("$p", providerName);
+            cmd.Parameters.AddWithValue("$m", model);
+            cmd.Parameters.AddWithValue("$in", estInputTokens);
+            cmd.Parameters.AddWithValue("$out", estOutputTokens);
+            cmd.Parameters.AddWithValue("$lat", latencyMs);
+            cmd.Parameters.AddWithValue("$ok", success ? 1 : 0);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        finally { _writeLock.Release(); }
+    }
+
+    public async Task<List<(string Model, int Calls, int SuccessCalls, long InputTokens, long OutputTokens, double AvgLatencyMs)>> GetAiUsageSummaryAsync(CancellationToken ct = default)
+    {
+        var list = new List<(string, int, int, long, long, double)>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT model, COUNT(*), SUM(success), SUM(est_input_tokens), SUM(est_output_tokens), AVG(latency_ms)
+            FROM ai_usage_stats
+            GROUP BY model
+            ORDER BY COUNT(*) DESC;
+            """;
+        using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            list.Add((
+                reader.GetString(0),
+                reader.GetInt32(1),
+                reader.IsDBNull(2) ? 0 : reader.GetInt32(2),
+                reader.IsDBNull(3) ? 0 : reader.GetInt64(3),
+                reader.IsDBNull(4) ? 0 : reader.GetInt64(4),
+                reader.IsDBNull(5) ? 0 : reader.GetDouble(5)
+            ));
+        }
+        return list;
+    }
+
+    public async Task ClearAiUsageStatsAsync(CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM ai_usage_stats;";
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        finally { _writeLock.Release(); }
+    }
+
+    private static List<(string PageRange, string Heading, string Body)> BuildDocumentChunks(string fullText, int chunkSize = 1800)
+    {
+        var result = new List<(string, string, string)>();
+        if (string.IsNullOrWhiteSpace(fullText)) return result;
+
+        // Split by [Page N] markers if present (PDF textbooks), otherwise by character slices
+        var pageBlocks = System.Text.RegularExpressions.Regex.Split(fullText, @"(?=\[Page \d+\])")
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+
+        if (pageBlocks.Count > 1)
+        {
+            var sb = new System.Text.StringBuilder();
+            int startPage = 1, endPage = 1;
+            string currentHeading = "";
+            foreach (var block in pageBlocks)
+            {
+                var pm = System.Text.RegularExpressions.Regex.Match(block, @"^\[Page (\d+)\]");
+                int pNum = pm.Success ? int.Parse(pm.Groups[1].Value) : endPage;
+                if (sb.Length == 0)
+                {
+                    startPage = pNum;
+                    currentHeading = ExtractFirstHeading(block);
+                }
+                endPage = pNum;
+                sb.AppendLine(block.Trim());
+
+                if (sb.Length >= chunkSize)
+                {
+                    var range = startPage == endPage ? $"p.{startPage}" : $"p.{startPage}-{endPage}";
+                    result.Add((range, currentHeading, sb.ToString()));
+                    sb.Clear();
+                }
+            }
+            if (sb.Length > 0)
+            {
+                var range = startPage == endPage ? $"p.{startPage}" : $"p.{startPage}-{endPage}";
+                result.Add((range, currentHeading, sb.ToString()));
+            }
+            return result;
+        }
+
+        for (int i = 0; i < fullText.Length; i += chunkSize)
+        {
+            var len = Math.Min(chunkSize, fullText.Length - i);
+            var slice = fullText.Substring(i, len).Trim();
+            if (!string.IsNullOrWhiteSpace(slice))
+                result.Add(($"sec.{result.Count + 1}", ExtractFirstHeading(slice), slice));
+        }
+        return result;
+    }
+
+    private static string ExtractFirstHeading(string block)
+    {
+        foreach (var raw in block.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length >= 4 && line.Length <= 80 && !line.StartsWith("[Page "))
+                return line;
+        }
+        return "";
     }
 
     public async Task<List<ResearchDocument>> GetDocumentsAsync(string? folderRoot = null, CancellationToken ct = default)

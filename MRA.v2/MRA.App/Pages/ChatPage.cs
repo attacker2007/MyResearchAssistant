@@ -36,7 +36,7 @@ public sealed class ChatPage : ContentPage
     private readonly AppStateService _state;
     private readonly LocalizationService _loc;
 
-    private readonly ObservableCollection<FormattedChatMessageRow> _messages = [];
+    private readonly List<FormattedChatMessageRow> _messages = [];
     private readonly Picker _sessionPicker = new() { VerticalOptions = LayoutOptions.Center };
     private readonly Button _newChatBtn = new() { Text = "+ New", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
     private readonly Button _renameChatBtn = new() { Text = "Rename", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
@@ -44,13 +44,15 @@ public sealed class ChatPage : ContentPage
     private readonly Button _deleteChatBtn = new() { Text = "Delete", FontSize = 11.5, Padding = new Thickness(10, 5), CornerRadius = 6 };
     private readonly Picker _modelPicker = new() { VerticalOptions = LayoutOptions.Center };
 
-    private readonly FlexLayout _attachmentsBar = new() { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
-    private readonly Label _noDocsLabel = new() { FontSize = 12 };
+    private readonly HorizontalStackLayout _attachmentsBar = new() { Spacing = 6, VerticalOptions = LayoutOptions.Center };
+    private readonly Button _attachDocsBtn = new() { Text = "+ Attach Docs / Folder", FontSize = 11.5, Padding = new Thickness(10, 4), CornerRadius = 12 };
+    private readonly Button _clearDocsBtn = new() { Text = "Clear All", FontSize = 11, Padding = new Thickness(8, 4), CornerRadius = 12, IsVisible = false };
     private readonly Label _emptyStateLabel = new() { FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, Margin = new Thickness(24) };
     private readonly Entry _promptEntry = new();
     private readonly Button _sendBtn = new() { CornerRadius = 8, Padding = new Thickness(14, 8) };
     private readonly HorizontalStackLayout _analysisBar = new() { Spacing = 6 };
-    private readonly CollectionView _messageList;
+    private readonly VerticalStackLayout _messagesStack = new() { Spacing = 8 };
+    private readonly ScrollView _messagesScroll;
 
     private List<AiProviderProfile> _profiles = [];
     private List<ChatSession> _sessions = [];
@@ -80,8 +82,13 @@ public sealed class ChatPage : ContentPage
         _state = state;
         _loc = loc;
 
-        _noDocsLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
         _emptyStateLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+        _attachDocsBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _attachDocsBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        _clearDocsBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _clearDocsBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
+        _attachDocsBtn.Clicked += async (_, _) => await OpenAttachDocsModalAsync();
+        _clearDocsBtn.Clicked += async (_, _) => await ClearAllAttachmentsAsync();
         _renameChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         _renameChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
         _exportChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
@@ -119,36 +126,15 @@ public sealed class ChatPage : ContentPage
         _sendBtn.Clicked += async (_, _) => await SendMessageAsync();
         _promptEntry.Completed += async (_, _) => await SendMessageAsync();
 
-        _messageList = new CollectionView
+        // Native ScrollView + VerticalStackLayout fixes Windows mouse-wheel stutter and enables reliable auto-scroll!
+        _messagesScroll = new ScrollView
         {
-            ItemsSource = _messages,
-            EmptyView = _emptyStateLabel,
-            ItemTemplate = new DataTemplate(() =>
+            VerticalScrollBarVisibility = ScrollBarVisibility.Always,
+            Content = new VerticalStackLayout
             {
-                var card = new Border
-                {
-                    StrokeShape = new RoundRectangle { CornerRadius = 10 },
-                    StrokeThickness = 1,
-                    Padding = new Thickness(14, 10),
-                    Margin = new Thickness(0, 4)
-                };
-                card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
-                card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
-
-                var roleLabel = new Label { FontSize = 11, FontAttributes = FontAttributes.Bold };
-                roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
-                roleLabel.SetBinding(Label.TextProperty, nameof(FormattedChatMessageRow.RoleLabel));
-
-                var contentLabel = new Label { FontSize = 14, LineBreakMode = LineBreakMode.WordWrap };
-                contentLabel.SetBinding(Label.FormattedTextProperty, nameof(FormattedChatMessageRow.FormattedContent));
-
-                card.Content = new VerticalStackLayout
-                {
-                    Spacing = 5,
-                    Children = { roleLabel, contentLabel }
-                };
-                return card;
-            })
+                Spacing = 8,
+                Children = { _emptyStateLabel, _messagesStack }
+            }
         };
 
         // Row 0: Clean inline Chat picker + Model picker (no WinUI Title header clipping!)
@@ -221,13 +207,21 @@ public sealed class ChatPage : ContentPage
             ]
         };
 
+        var attachmentsScroll = new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 38,
+            Content = _attachmentsBar
+        };
+
         root.Add(sessionRow, 0, 0);
         root.Add(sessionActionsScroll, 0, 1);
         root.Add(modelRow, 0, 2);
         root.Add(new BackgroundActivityBanner(_bg, _loc), 0, 3);
-        root.Add(new VerticalStackLayout { Spacing = 4, Children = { _noDocsLabel, _attachmentsBar } }, 0, 4);
+        root.Add(attachmentsScroll, 0, 4);
         root.Add(analysisScroll, 0, 5);
-        root.Add(_messageList, 0, 6);
+        root.Add(_messagesScroll, 0, 6);
         root.Add(composer, 0, 7);
 
         Content = root;
@@ -261,7 +255,6 @@ public sealed class ChatPage : ContentPage
         Title = _loc["Nav_Chat"];
         _promptEntry.Placeholder = _loc["Chat_Placeholder"];
         _sendBtn.Text = _loc["Chat_Send"];
-        _noDocsLabel.Text = _loc["Chat_NoDocs"];
         _emptyStateLabel.Text = _loc["Chat_EmptyState"];
 
         _analysisBar.Children.Clear();
@@ -325,17 +318,22 @@ public sealed class ChatPage : ContentPage
     private async Task RefreshAttachmentsAsync()
     {
         _attachmentsBar.Children.Clear();
-        var docs = await Task.Run(() => _db.GetDocumentsByIdsAsync(_state.ActiveSession.AttachedDocumentIds));
-        _noDocsLabel.IsVisible = docs.Count == 0;
+        _attachmentsBar.Children.Add(_attachDocsBtn);
+
+        var attachedIds = _state.ActiveSession.AttachedDocumentIds.ToHashSet();
+        var allMeta = await Task.Run(() => _db.GetDocumentsMetadataAsync());
+        var docs = allMeta.Where(d => attachedIds.Contains(d.Id)).ToList();
+
+        _clearDocsBtn.IsVisible = docs.Count > 0;
+        if (docs.Count > 0) _attachmentsBar.Children.Add(_clearDocsBtn);
 
         foreach (var doc in docs)
         {
             var chip = new Button
             {
-                Text = $"◫ {Truncate(doc.Title, 24)}  ✕",
+                Text = $"◫ {Truncate(doc.Title, 22)}  ✕",
                 FontSize = 11,
                 Padding = new Thickness(8, 4),
-                Margin = new Thickness(0, 0, 6, 4),
                 CornerRadius = 12
             };
             chip.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
@@ -348,7 +346,10 @@ public sealed class ChatPage : ContentPage
                 {
                     var choice = await DisplayActionSheetAsync(doc.Title, _loc["Common_Close"], null, "Read & Annotate", "Detach from Chat");
                     if (choice == "Read & Annotate")
-                        await Navigation.PushModalAsync(new PdfReaderModalPage(doc, pdfPlugin));
+                    {
+                        var fullDoc = await Task.Run(() => _db.GetDocumentByIdAsync(doc.Id)) ?? doc;
+                        await Navigation.PushModalAsync(new PdfReaderModalPage(fullDoc, pdfPlugin));
+                    }
                     else if (choice == "Detach from Chat")
                         await _state.DetachDocumentAsync(doc.Id);
                 }
@@ -361,6 +362,64 @@ public sealed class ChatPage : ContentPage
         }
     }
 
+    private async Task OpenAttachDocsModalAsync()
+    {
+        var allDocs = await Task.Run(() => _db.GetDocumentsMetadataAsync());
+        var allFolders = await Task.Run(() => _db.GetWatchedFoldersAsync());
+        var attached = _state.ActiveSession.AttachedDocumentIds.ToHashSet();
+        await Navigation.PushModalAsync(new AttachDocumentsModalPage(
+            allDocs,
+            allFolders,
+            attached,
+            ids => _state.AttachDocumentsAsync(ids),
+            id => _state.DetachDocumentAsync(id)));
+    }
+
+    private async Task ClearAllAttachmentsAsync()
+    {
+        foreach (var id in _state.ActiveSession.AttachedDocumentIds.ToList())
+            await _state.DetachDocumentAsync(id);
+    }
+
+    private void AppendMessageCard(FormattedChatMessageRow row)
+    {
+        _messages.Add(row);
+        _emptyStateLabel.IsVisible = false;
+
+        var card = new Border
+        {
+            StrokeShape = new RoundRectangle { CornerRadius = 10 },
+            StrokeThickness = 1,
+            Padding = new Thickness(14, 10)
+        };
+        card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+        card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
+
+        var roleLabel = new Label { Text = row.RoleLabel, FontSize = 11, FontAttributes = FontAttributes.Bold };
+        roleLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+
+        var contentLabel = new Label { FormattedText = row.FormattedContent, FontSize = 13.5, LineBreakMode = LineBreakMode.WordWrap };
+        card.Content = new VerticalStackLayout { Spacing = 5, Children = { roleLabel, contentLabel } };
+        _messagesStack.Children.Add(card);
+        _loadedMessageCount = _messages.Count;
+        _ = ScrollToBottomAsync();
+    }
+
+    private async Task ScrollToBottomAsync()
+    {
+        await Task.Delay(60);
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try
+            {
+                var target = _messagesStack.Children.LastOrDefault() as Element;
+                if (target is not null)
+                    await _messagesScroll.ScrollToAsync(target, ScrollToPosition.End, animated: true);
+            }
+            catch { }
+        });
+    }
+
     private async Task LoadSessionMessagesAsync()
     {
         var msgs = await Task.Run(() => _db.GetChatMessagesAsync(_state.ActiveSession.Id));
@@ -370,7 +429,9 @@ public sealed class ChatPage : ContentPage
         _loadedSessionId = _state.ActiveSession.Id;
         _loadedMessageCount = msgs.Count;
         _messages.Clear();
-        foreach (var m in msgs) _messages.Add(ToRow(m));
+        _messagesStack.Children.Clear();
+        _emptyStateLabel.IsVisible = msgs.Count == 0;
+        foreach (var m in msgs) AppendMessageCard(ToRow(m));
     }
 
     private async Task SendMessageAsync()
@@ -398,12 +459,14 @@ public sealed class ChatPage : ContentPage
         }
 
         var userMsg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "user", Content = text };
-        _messages.Add(ToRow(userMsg));
+        AppendMessageCard(ToRow(userMsg));
         await _db.AddChatMessageAsync(userMsg);
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int estInputTokens = 0;
         try
         {
-            // Token-optimized: send compact FTS5 context + sliding window of last 6 turns only
+            // Token-optimized: send compact chunk FTS5 context + sliding window of last 6 turns only
             var recentHistory = _messages
                 .Where(m => m.Message.Role is "user" or "assistant")
                 .TakeLast(6)
@@ -415,18 +478,22 @@ public sealed class ChatPage : ContentPage
                 "AI",
                 async (progress, ct) =>
                 {
-                    progress.Report((0.2, "Retrieving compact context..."));
+                    progress.Report((0.2, "Retrieving relevant sections..."));
                     var context = await _contextBuilder.BuildContextAsync(_state.ActiveSession.AttachedDocumentIds, text, maxTotalChars: 8000, ct: ct);
                     var sysPrompt = string.IsNullOrWhiteSpace(context)
                         ? "You are a concise, precise research assistant. Use clean Markdown formatting."
                         : $"You are a concise research assistant. Answer using the sources below and cite [1], [2].\n\n{context}";
 
+                    estInputTokens = (sysPrompt.Length + recentHistory.Sum(h => h.Item2.Length)) / 4;
                     progress.Report((0.45, $"Waiting for {profile.Model}..."));
                     var sb = new StringBuilder();
                     await foreach (var token in _ai.StreamCompleteAsync(profile, recentHistory, sysPrompt, ct))
                         sb.Append(token);
                     return UnifiedAiClient.CleanReasoningTags(sb.ToString());
                 });
+
+            sw.Stop();
+            _ = _db.RecordAiUsageAsync(profile.Name, profile.Model, estInputTokens, answer.Length / 4, sw.ElapsedMilliseconds, true);
 
             var assistantMsg = new ChatMessage
             {
@@ -435,12 +502,14 @@ public sealed class ChatPage : ContentPage
                 ModelLabel = profile.Model,
                 Content = answer
             };
-            _messages.Add(ToRow(assistantMsg));
+            AppendMessageCard(ToRow(assistantMsg));
             await _db.AddChatMessageAsync(assistantMsg);
         }
         catch (Exception ex)
         {
-            _messages.Add(ToRow(new ChatMessage
+            sw.Stop();
+            _ = _db.RecordAiUsageAsync(profile!.Name, profile.Model, estInputTokens, 0, sw.ElapsedMilliseconds, false);
+            AppendMessageCard(ToRow(new ChatMessage
             {
                 SessionId = _state.ActiveSession.Id,
                 Role = "system",
@@ -485,7 +554,7 @@ public sealed class ChatPage : ContentPage
                 ModelLabel = profile!.Model,
                 Content = result
             };
-            _messages.Add(ToRow(msg));
+            AppendMessageCard(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
@@ -543,7 +612,7 @@ public sealed class ChatPage : ContentPage
             var res = await _bg.EnqueueAsync(action.FallbackTitle, "Plugin",
                 (_, ct) => analysis.ExecuteAnalysisAsync(action.ActionId, inputs, providerProfileId: _state.ActiveProfile?.Id, ct: ct));
             var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = $"assistant · {action.FallbackTitle}", Content = res.Success ? res.ContentMarkdown : res.ErrorMessage ?? "Error" };
-            _messages.Add(ToRow(msg));
+            AppendMessageCard(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
@@ -572,7 +641,7 @@ public sealed class ChatPage : ContentPage
                 body = $"## Consensus Synthesis\n{res.SynthesizedAnswer}\n\n---\n\n{body}";
 
             var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = "assistant · Multi-AI", Content = body };
-            _messages.Add(ToRow(msg));
+            AppendMessageCard(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
         }
         catch (Exception ex)
@@ -597,7 +666,7 @@ public sealed class ChatPage : ContentPage
             var res = await _bg.EnqueueAsync(selected.FallbackTitle, "Plugin",
                 (_, ct) => tool.RunToolAsync(selected.ActionId, inputs, extra, ct));
             var msg = new ChatMessage { SessionId = _state.ActiveSession.Id, Role = $"assistant · {selected.FallbackTitle}", Content = res.Success ? res.ContentMarkdown : res.ErrorMessage ?? "Error" };
-            _messages.Add(ToRow(msg));
+            AppendMessageCard(ToRow(msg));
             await _db.AddChatMessageAsync(msg);
             if (res.Success && (selected.ActionId is "voice_brief" or "podcast_debate"))
                 _ = TextToSpeech.Default.SpeakAsync(res.ContentMarkdown);

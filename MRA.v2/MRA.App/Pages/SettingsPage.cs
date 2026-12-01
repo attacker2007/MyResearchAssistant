@@ -55,6 +55,11 @@ public sealed class SettingsPage : ContentPage
     private readonly Label _providersHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _appearanceHeader = new() { FontSize = 16, FontAttributes = FontAttributes.Bold };
     private readonly Label _updatesHeader = new() { Text = "App Updates", FontSize = 16, FontAttributes = FontAttributes.Bold };
+    private readonly Switch _showStatsSwitch = new();
+    private readonly VerticalStackLayout _statsBody = new() { Spacing = 6, IsVisible = false };
+    private readonly Label _statsSummaryLabel = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly Button _refreshStatsBtn = new() { Text = "Refresh", FontSize = 11, Padding = new Thickness(10, 4), CornerRadius = 6 };
+    private readonly Button _resetStatsBtn = new() { Text = "Reset Stats", FontSize = 11, Padding = new Thickness(10, 4), CornerRadius = 6 };
 
     private List<ThemePalette> _availableThemes = [];
     private AiProviderKind _selectedKind = AiProviderKind.Ollama;
@@ -142,6 +147,22 @@ public sealed class SettingsPage : ContentPage
         _checkUpdateBtn.Clicked += async (_, _) => await CheckForUpdatesAsync();
         _installUpdateBtn.Clicked += async (_, _) => await DownloadAndInstallUpdateAsync();
 
+        _refreshStatsBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _refreshStatsBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        _resetStatsBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _resetStatsBtn.SetDynamicResource(Button.TextColorProperty, "ErrorColor");
+        _refreshStatsBtn.Clicked += async (_, _) => await RefreshAiStatsAsync();
+        _resetStatsBtn.Clicked += async (_, _) =>
+        {
+            await _db.ClearAiUsageStatsAsync();
+            await RefreshAiStatsAsync();
+        };
+        _showStatsSwitch.Toggled += async (_, e) =>
+        {
+            _statsBody.IsVisible = e.Value;
+            if (e.Value) await RefreshAiStatsAsync();
+        };
+
         var keyRow = new Grid
         {
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
@@ -196,6 +217,23 @@ public sealed class SettingsPage : ContentPage
         });
         _updateTipLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
 
+        _statsBody.Children.Add(_statsSummaryLabel);
+        _statsBody.Children.Add(new HorizontalStackLayout { Spacing = 8, Children = { _refreshStatsBtn, _resetStatsBtn } });
+
+        var statsHeaderRow = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 8
+        };
+        statsHeaderRow.Add(new Label { Text = "Advanced: AI Usage Stats", FontSize = 15, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        statsHeaderRow.Add(_showStatsSwitch, 1, 0);
+
+        var advancedCard = MakeSectionCard(new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children = { statsHeaderRow, _statsBody }
+        });
+
         Content = new ScrollView
         {
             Content = new VerticalStackLayout
@@ -204,7 +242,7 @@ public sealed class SettingsPage : ContentPage
                 Spacing = 12,
                 MaximumWidthRequest = 860,
                 HorizontalOptions = LayoutOptions.Fill,
-                Children = { providersCard, appearanceCard, updatesCard }
+                Children = { providersCard, appearanceCard, updatesCard, advancedCard }
             }
         };
 
@@ -485,5 +523,29 @@ public sealed class SettingsPage : ContentPage
             _installUpdateBtn.IsEnabled = true;
             await DisplayAlertAsync("Update Error", $"Could not install update automatically: {ex.Message}", _loc["Common_Close"]);
         }
+    }
+
+    private async Task RefreshAiStatsAsync()
+    {
+        var rows = await Task.Run(() => _db.GetAiUsageSummaryAsync());
+        if (rows.Count == 0)
+        {
+            _statsSummaryLabel.Text = "No AI requests recorded yet. Send a chat message or run an analysis to see token & latency stats.";
+            return;
+        }
+
+        var totalCalls = rows.Sum(r => r.Calls);
+        var totalOk = rows.Sum(r => r.SuccessCalls);
+        var totalIn = rows.Sum(r => r.InputTokens);
+        var totalOut = rows.Sum(r => r.OutputTokens);
+        var avgMs = rows.Average(r => r.AvgLatencyMs);
+
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Total Calls: {totalCalls} ({totalOk} succeeded) · Avg Latency: {avgMs:F0} ms");
+        sb.AppendLine($"Est. Tokens: {totalIn:N0} in / {totalOut:N0} out (~{(totalIn + totalOut):N0} total)\n");
+        foreach (var r in rows)
+            sb.AppendLine($"• {r.Model}: {r.Calls} calls · ~{(r.InputTokens + r.OutputTokens):N0} tokens · avg {r.AvgLatencyMs:F0} ms");
+
+        _statsSummaryLabel.Text = sb.ToString().TrimEnd();
     }
 }

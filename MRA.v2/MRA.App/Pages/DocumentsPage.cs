@@ -24,9 +24,17 @@ public sealed class OfflineDocRow
 {
     public required ResearchDocument Doc { get; init; }
     public string Title => Doc.Title;
-    public string Subtitle => string.IsNullOrWhiteSpace(Doc.FilePath)
-        ? $"{Doc.FileType} · {Doc.Authors}"
-        : $"{Doc.FileType} · {System.IO.Path.GetFileName(Doc.FilePath)}";
+    public string Subtitle
+    {
+        get
+        {
+            var stats = string.IsNullOrWhiteSpace(Doc.Abstract) ? "" : $" · {Doc.Abstract.Split('\n')[0]}";
+            var filePart = string.IsNullOrWhiteSpace(Doc.FilePath)
+                ? Doc.FileType
+                : $"{Doc.FileType} · {System.IO.Path.GetFileName(Doc.FilePath)}";
+            return (filePart + stats).Trim();
+        }
+    }
     public bool IsSelected { get; set; }
 }
 
@@ -237,7 +245,8 @@ public sealed class DocumentsPage : ContentPage
                             .FirstOrDefault(p => p.Manifest.Id == "mra.plugin.pdfreader");
                         if (pdfPlugin is not null)
                         {
-                            await Navigation.PushModalAsync(new PdfReaderModalPage(r.Doc, pdfPlugin));
+                            var fullDoc = await Task.Run(() => _db.GetDocumentByIdAsync(r.Doc.Id)) ?? r.Doc;
+                            await Navigation.PushModalAsync(new PdfReaderModalPage(fullDoc, pdfPlugin));
                         }
                         else if (!string.IsNullOrWhiteSpace(r.Doc.FilePath) && File.Exists(r.Doc.FilePath))
                         {
@@ -620,7 +629,7 @@ public sealed class DocumentsPage : ContentPage
 
     private async Task ReloadOfflineDocsAsync()
     {
-        var docs = await Task.Run(() => _db.GetDocumentsAsync(_activeFolderFilter));
+        var docs = await Task.Run(() => _db.GetDocumentsMetadataAsync(_activeFolderFilter));
         var folders = await Task.Run(() => _db.GetWatchedFoldersAsync());
 
         _offlineRows = docs.Select(d => new OfflineDocRow { Doc = d }).ToList();

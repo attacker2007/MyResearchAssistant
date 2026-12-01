@@ -386,3 +386,153 @@ public sealed class WebPreviewModalPage : ContentPage
         Content = root;
     }
 }
+
+/// <summary>
+/// Fast modal launched directly from Chat to attach or detach entire folders or individual documents in 1 tap.
+/// </summary>
+public sealed class AttachDocumentsModalPage : ContentPage
+{
+    public AttachDocumentsModalPage(
+        List<ResearchDocument> allDocs,
+        List<string> allFolders,
+        HashSet<string> currentlyAttached,
+        Func<IEnumerable<string>, Task> onAttach,
+        Func<string, Task> onDetach)
+    {
+        Title = "Attach Documents or Folders";
+
+        var searchEntry = new Entry { Placeholder = "Filter documents by title..." };
+        var foldersWrap = new HorizontalStackLayout { Spacing = 6, VerticalOptions = LayoutOptions.Center };
+        var docsStack = new VerticalStackLayout { Spacing = 6 };
+
+        var closeBtn = new Button { Text = "Done", FontSize = 12, Padding = new Thickness(12, 5), CornerRadius = 8 };
+        closeBtn.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+        void RebuildLists(string filter = "")
+        {
+            foldersWrap.Children.Clear();
+            foreach (var folder in allFolders)
+            {
+                var folderDocIds = allDocs.Where(d => string.Equals(d.FolderRoot, folder, StringComparison.OrdinalIgnoreCase)).Select(d => d.Id).ToList();
+                if (folderDocIds.Count == 0) continue;
+                var allIn = folderDocIds.All(id => currentlyAttached.Contains(id));
+                var shortName = System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'));
+                if (string.IsNullOrWhiteSpace(shortName)) shortName = folder;
+
+                var fBtn = new Button
+                {
+                    Text = allIn ? $"✓ ◫ {shortName} ({folderDocIds.Count})" : $"+ ◫ {shortName} ({folderDocIds.Count})",
+                    FontSize = 11.5,
+                    Padding = new Thickness(10, 5),
+                    CornerRadius = 12
+                };
+                fBtn.SetDynamicResource(Button.BackgroundColorProperty, allIn ? "PrimaryColor" : "SurfaceElevatedColor");
+                fBtn.SetDynamicResource(Button.TextColorProperty, allIn ? "PrimaryTextColor" : "TextPrimaryColor");
+                fBtn.Clicked += async (_, _) =>
+                {
+                    if (allIn)
+                    {
+                        foreach (var id in folderDocIds) { currentlyAttached.Remove(id); await onDetach(id); }
+                    }
+                    else
+                    {
+                        foreach (var id in folderDocIds) currentlyAttached.Add(id);
+                        await onAttach(folderDocIds);
+                    }
+                    RebuildLists(searchEntry.Text ?? "");
+                };
+                foldersWrap.Children.Add(fBtn);
+            }
+
+            docsStack.Children.Clear();
+            var filtered = string.IsNullOrWhiteSpace(filter)
+                ? allDocs
+                : allDocs.Where(d => d.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            foreach (var d in filtered.Take(120))
+            {
+                var isAttached = currentlyAttached.Contains(d.Id);
+                var card = new Border { StrokeShape = new RoundRectangle { CornerRadius = 8 }, StrokeThickness = 1, Padding = new Thickness(10, 7) };
+                card.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceColor");
+                card.SetDynamicResource(Border.StrokeProperty, "BorderColor");
+
+                var toggleBtn = new Button
+                {
+                    Text = isAttached ? "Remove" : "+ Add",
+                    FontSize = 11,
+                    Padding = new Thickness(10, 4),
+                    CornerRadius = 6
+                };
+                toggleBtn.SetDynamicResource(Button.BackgroundColorProperty, isAttached ? "SurfaceElevatedColor" : "PrimaryColor");
+                toggleBtn.SetDynamicResource(Button.TextColorProperty, isAttached ? "ErrorColor" : "PrimaryTextColor");
+                toggleBtn.Clicked += async (_, _) =>
+                {
+                    if (currentlyAttached.Contains(d.Id))
+                    {
+                        currentlyAttached.Remove(d.Id);
+                        await onDetach(d.Id);
+                    }
+                    else
+                    {
+                        currentlyAttached.Add(d.Id);
+                        await onAttach((string[])[d.Id]);
+                    }
+                    RebuildLists(searchEntry.Text ?? "");
+                };
+
+                var titleLbl = new Label { Text = d.Title, FontSize = 13, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation };
+                var subText = string.IsNullOrWhiteSpace(d.Abstract) ? d.FileType : d.Abstract.Split('\n')[0];
+                var subLbl = new Label { Text = subText, FontSize = 11, LineBreakMode = LineBreakMode.TailTruncation };
+                subLbl.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+
+                var row = new Grid
+                {
+                    ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+                    ColumnSpacing = 8
+                };
+                row.Add(new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { titleLbl, subLbl } }, 0, 0);
+                row.Add(toggleBtn, 1, 0);
+                card.Content = row;
+                docsStack.Children.Add(card);
+            }
+        }
+
+        searchEntry.TextChanged += (_, e) => RebuildLists(e.NewTextValue ?? "");
+
+        var topBar = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            ColumnSpacing = 8
+        };
+        topBar.Add(new Label { Text = "Attach Documents or Folders", FontSize = 15, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center }, 0, 0);
+        topBar.Add(closeBtn, 1, 0);
+
+        var foldersScroll = new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            HeightRequest = 40,
+            Content = foldersWrap
+        };
+
+        var root = new Grid
+        {
+            Padding = new Thickness(14),
+            RowSpacing = 8,
+            RowDefinitions =
+            [
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star)
+            ]
+        };
+        root.Add(topBar, 0, 0);
+        root.Add(searchEntry, 0, 1);
+        root.Add(foldersScroll, 0, 2);
+        root.Add(new ScrollView { Content = docsStack }, 0, 3);
+        Content = root;
+
+        RebuildLists();
+    }
+}

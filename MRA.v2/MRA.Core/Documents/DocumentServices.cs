@@ -45,7 +45,15 @@ public static class DocumentTextExtractor
         }
 
         var hash = ComputeSha256(fullText);
-        var previewAbstract = fullText.Length > 400 ? fullText[..400].Trim() + "..." : fullText.Trim();
+        var wordCount = string.IsNullOrWhiteSpace(fullText) ? 0 : Regex.Matches(fullText, @"\b\w+\b").Count;
+        var pageMatches = Regex.Matches(fullText, @"\[Page \d+\]").Count;
+        var headings = ExtractOutlineHeadings(fullText, 6);
+        var statsPrefix = pageMatches > 0
+            ? $"{pageMatches} pages · {wordCount:N0} words"
+            : $"{wordCount:N0} words";
+        var outlineSuffix = headings.Count > 0 ? $" · Sections: {string.Join(" | ", headings)}" : "";
+        var leadText = fullText.Length > 260 ? fullText[..260].Trim() + "..." : fullText.Trim();
+        var previewAbstract = $"{statsPrefix}{outlineSuffix}\n{leadText}".Trim();
 
         return new ResearchDocument
         {
@@ -62,22 +70,51 @@ public static class DocumentTextExtractor
         };
     }
 
+    private static List<string> ExtractOutlineHeadings(string text, int maxCount)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length < 4 || line.Length > 68) continue;
+            if (Regex.IsMatch(line, @"^(#{1,3}\s+|Chapter\s+\d+|CHAPTER\s+\d+|Section\s+\d+|\d+\.\s+[A-Z])"))
+            {
+                list.Add(line.TrimStart('#', ' '));
+                if (list.Count >= maxCount) break;
+            }
+        }
+        return list;
+    }
+
     private static (string Title, string Authors, string Text) ExtractPdf(string filePath, string fallbackTitle)
     {
         var sb = new StringBuilder();
-        // Always keep the actual file name as Title so malformed PDF metadata never disguises an imported file
         var title = fallbackTitle;
         var author = string.Empty;
-        using var pdf = PdfDocument.Open(filePath, new ParsingOptions { ClipPaths = false });
-        if (!string.IsNullOrWhiteSpace(pdf.Information.Author)) author = pdf.Information.Author;
-
-        foreach (var page in pdf.GetPages())
+        using var pdf = PdfDocument.Open(filePath, new ParsingOptions { ClipPaths = false, UseLenientParsing = true });
+        try
         {
-            var t = page.Text;
-            if (string.IsNullOrWhiteSpace(t)) continue;
-            sb.AppendLine($"[Page {page.Number}]");
-            sb.AppendLine(t);
-            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(pdf.Information?.Author)) author = pdf.Information.Author;
+        }
+        catch { /* ignore broken PDF metadata dictionaries */ }
+
+        int totalPages = pdf.NumberOfPages;
+        for (int p = 1; p <= totalPages; p++)
+        {
+            try
+            {
+                var page = pdf.GetPage(p);
+                var t = page.Text;
+                if (string.IsNullOrWhiteSpace(t)) continue;
+                sb.AppendLine($"[Page {p}]");
+                sb.AppendLine(t);
+                sb.AppendLine();
+            }
+            catch
+            {
+                // Fault-tolerant: skip a single corrupted page without aborting the rest of a large textbook!
+            }
         }
         return (title, author, sb.ToString());
     }
@@ -218,47 +255,58 @@ public sealed class DocumentContextBuilder
     {
         if (attachedDocumentIds.Count == 0) return string.Empty;
 
-        var docs = await _db.GetDocumentsByIdsAsync(attachedDocumentIds, ct);
-        if (docs.Count == 0) return string.Empty;
+        // Use chunk-level FTS5 retrieval first so multi-hundred-page textbooks never load into RAM!
+        var chunkHits = await _db.SearchChunksFtsAsync(userQuery, attachedDocumentIds, limit: 8, ct);
+        var allMeta = await _db.GetDocumentsMetadataAsync(ct: ct);
+        var metaById = allMeta.Where(d => attachedDocumentIds.Contains(d.Id))
+            .Select((d, idx) => (Doc: d, Num: idx + 1))
+            .ToDictionary(x => x.Doc.Id);
 
-        var totalLen = docs.Sum(d => d.FullText.Length);
+        if (metaById.Count == 0) return string.Empty;
+
         var sb = new StringBuilder();
-        sb.AppendLine($"Sources ({docs.Count}):");
+        sb.AppendLine($"Sources ({metaById.Count}):");
 
-        if (totalLen <= maxTotalChars)
+        if (chunkHits.Count > 0)
         {
-            for (int i = 0; i < docs.Count; i++)
+            int used = 0;
+            var coveredIds = new HashSet<string>();
+            foreach (var (docId, pageRange, heading, content) in chunkHits)
             {
-                var d = docs[i];
-                var body = CompactWhitespace(string.IsNullOrWhiteSpace(d.FullText) ? d.Abstract : d.FullText);
-                sb.AppendLine($"[{i + 1}] {d.Title} ({d.Year?.ToString() ?? "n.d."}): {body}");
+                if (!metaById.TryGetValue(docId, out var info)) continue;
+                var compact = CompactWhitespace(content);
+                var remaining = maxTotalChars - used;
+                if (remaining <= 200) break;
+                var take = Math.Min(compact.Length, Math.Min(1400, remaining));
+                var loc = string.IsNullOrWhiteSpace(pageRange) ? "" : $" · {pageRange}";
+                var hd = string.IsNullOrWhiteSpace(heading) ? "" : $" ({heading})";
+                sb.AppendLine($"[{info.Num}{loc}] {info.Doc.Title}{hd}: {compact[..take]}");
+                used += take;
+                coveredIds.Add(docId);
+            }
+
+            // Include brief summaries of any remaining attached docs if token budget still has room
+            foreach (var (docId, info) in metaById.OrderBy(kv => kv.Value.Num))
+            {
+                if (coveredIds.Contains(docId)) continue;
+                var remaining = maxTotalChars - used;
+                if (remaining <= 250) break;
+                var compact = CompactWhitespace(info.Doc.Abstract);
+                var take = Math.Min(compact.Length, Math.Min(400, remaining));
+                sb.AppendLine($"[{info.Num}] {info.Doc.Title}: {compact[..take]}");
+                used += take;
             }
             return sb.ToString();
         }
 
-        // Token-saving retrieval: use FTS5 BM25 snippets first, then compact lead excerpts within strict budget
-        var ftsHits = await _db.SearchDocumentsFtsAsync(userQuery, attachedDocumentIds, limit: 12, ct);
-        var snippetByDoc = ftsHits.GroupBy(h => h.DocumentId)
-            .ToDictionary(g => g.Key, g => CompactWhitespace(string.Join(" | ", g.Select(x => x.Snippet))));
-
-        var perDocBudget = Math.Max(350, maxTotalChars / docs.Count);
-        for (int i = 0; i < docs.Count; i++)
+        // Fallback if no chunks matched (e.g. generic "summarize everything" prompt)
+        var perDocBudget = Math.Max(350, maxTotalChars / metaById.Count);
+        foreach (var (_, info) in metaById.OrderBy(kv => kv.Value.Num))
         {
-            var d = docs[i];
-            sb.Append($"[{i + 1}] {d.Title} ({d.Year?.ToString() ?? "n.d."}): ");
-            if (snippetByDoc.TryGetValue(d.Id, out var snippet) && !string.IsNullOrWhiteSpace(snippet))
-            {
-                var takeSnip = Math.Min(snippet.Length, perDocBudget);
-                sb.AppendLine(snippet[..takeSnip]);
-            }
-            else
-            {
-                var body = CompactWhitespace(string.IsNullOrWhiteSpace(d.Abstract) ? d.FullText : d.Abstract);
-                var take = Math.Min(body.Length, perDocBudget);
-                sb.AppendLine(body[..take]);
-            }
+            var body = CompactWhitespace(info.Doc.Abstract);
+            var take = Math.Min(body.Length, perDocBudget);
+            sb.AppendLine($"[{info.Num}] {info.Doc.Title} ({info.Doc.Year?.ToString() ?? "n.d."}): {body[..take]}");
         }
-
         return sb.ToString();
     }
 

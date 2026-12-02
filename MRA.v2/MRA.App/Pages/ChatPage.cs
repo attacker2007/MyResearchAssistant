@@ -57,6 +57,12 @@ public sealed class ChatPage : ContentPage
     private readonly HorizontalStackLayout _chatLoadingBar = new() { Spacing = 8, IsVisible = false, Padding = new Thickness(4, 2) };
     private readonly ActivityIndicator _chatSpinner = new() { IsRunning = false, HeightRequest = 18, WidthRequest = 18 };
     private readonly Label _chatLoadingLabel = new() { FontSize = 12, VerticalOptions = LayoutOptions.Center };
+    private readonly Border _firstRunBanner = new() { IsVisible = false, StrokeShape = new RoundRectangle { CornerRadius = 10 }, StrokeThickness = 1, Padding = new Thickness(12, 8) };
+    private readonly Label _firstRunLabel = new() { FontSize = 12.5, VerticalOptions = LayoutOptions.Center };
+    private readonly Button _firstRunSettingsBtn = new() { FontSize = 11.5, Padding = new Thickness(10, 4), CornerRadius = 6 };
+    private readonly Button _loadOlderBtn = new() { IsVisible = false, FontSize = 11.5, Padding = new Thickness(10, 4), CornerRadius = 12, HorizontalOptions = LayoutOptions.Center };
+    private List<ChatMessage> _hiddenOlderMessages = [];
+    private const int InitialMessagePageSize = 40;
 
     private List<AiProviderProfile> _profiles = [];
     private List<ChatSession> _sessions = [];
@@ -99,8 +105,22 @@ public sealed class ChatPage : ContentPage
         _clearDocsBtn.Clicked += async (_, _) => await ClearAllAttachmentsAsync();
         _newChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         _newChatBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        SemanticProperties.SetDescription(_newChatBtn, "Start a new chat session");
         _moreChatBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
         _moreChatBtn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        SemanticProperties.SetDescription(_moreChatBtn, "More chat options: rename, export, or delete");
+
+        _firstRunBanner.SetDynamicResource(Border.BackgroundColorProperty, "SurfaceElevatedColor");
+        _firstRunBanner.SetDynamicResource(Border.StrokeProperty, "AccentColor");
+        _firstRunSettingsBtn.Clicked += async (_, _) => { if (Shell.Current is not null) await Shell.Current.GoToAsync("//settings"); };
+        var frGrid = new Grid { ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)], ColumnSpacing = 10 };
+        frGrid.Add(_firstRunLabel, 0, 0);
+        frGrid.Add(_firstRunSettingsBtn, 1, 0);
+        _firstRunBanner.Content = frGrid;
+
+        _loadOlderBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _loadOlderBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        _loadOlderBtn.Clicked += (_, _) => LoadOlderMessagesBatch();
 
         _sessionPicker.SelectedIndexChanged += async (_, _) =>
         {
@@ -148,7 +168,7 @@ public sealed class ChatPage : ContentPage
             {
                 Spacing = 8,
                 BackgroundColor = Colors.Transparent,
-                Children = { _emptyStateLabel, _messagesStack }
+                Children = { _firstRunBanner, _loadOlderBtn, _emptyStateLabel, _messagesStack }
             }
         };
 #if WINDOWS
@@ -249,6 +269,7 @@ public sealed class ChatPage : ContentPage
         _state.StateChanged += () => MainThread.BeginInvokeOnMainThread(async () => await RefreshStateAsync());
         _plugins.PluginsChanged += () => MainThread.BeginInvokeOnMainThread(ApplyLocalization);
         _loc.PropertyChanged += (_, _) => MainThread.BeginInvokeOnMainThread(ApplyLocalization);
+        _theme.FontScaleChanged += _ => MainThread.BeginInvokeOnMainThread(async () => { _loadedMessageCount = -1; await LoadSessionMessagesAsync(); });
         ApplyLocalization();
     }
 
@@ -286,6 +307,8 @@ public sealed class ChatPage : ContentPage
         _promptEntry.Placeholder = _loc["Chat_Placeholder"];
         _sendBtn.Text = _loc["Chat_Send"];
         _emptyStateLabel.Text = _loc["Chat_EmptyState"];
+        _firstRunLabel.Text = _loc["Chat_FirstRunPrompt"];
+        _firstRunSettingsBtn.Text = _loc["Chat_OpenSettings"];
 
         _analysisBar.Children.Clear();
 
@@ -307,7 +330,7 @@ public sealed class ChatPage : ContentPage
                 analyzeItems.Add(($"◈ {captured.FallbackTitle}", () => RunDeepAnalysisActionAsync(dp, captured)));
             }
         }
-        AddDropdownAction("Analyze ▾", analyzeItems);
+        AddDropdownAction(_loc["Chat_AnalyzeDropdown"], analyzeItems);
 
         // 2. Diagram Dropdown (only when Mind Maps plugin is enabled — no popup!)
         var viz = _plugins.GetEnabledCapabilities<IVisualizationPlugin>().FirstOrDefault();
@@ -316,7 +339,7 @@ public sealed class ChatPage : ContentPage
             var diagItems = viz.DiagramTypes
                 .Select(d => (d.FallbackTitle, (Func<Task>)(() => RunDiagramActionAsync(viz, d))))
                 .ToList();
-            AddDropdownAction("❖ Diagram ▾", diagItems);
+            AddDropdownAction(_loc["Chat_DiagramDropdown"], diagItems);
         }
 
         // 3. Chat-only Research Tool Dropdowns (strictly excludes PDF/Web/RefManager plugins which live in Plugins/Documents!)
@@ -334,7 +357,7 @@ public sealed class ChatPage : ContentPage
 
         // 4. Multi-AI Arena shortcut (opens dedicated Multi-AI sub-tab in Plugins!)
         if (_plugins.GetEnabledCapabilities<IMultiAiPlugin>().Count > 0)
-            AddPluginToolbarChip("⊞ Multi-AI Arena →", OpenMultiAiArenaTabAsync);
+            AddPluginToolbarChip(_loc["Chat_MultiAiShortcut"], OpenMultiAiArenaTabAsync);
     }
 
     private void AddDropdownAction(string headerLabel, List<(string Label, Func<Task> Run)> actions)
@@ -400,6 +423,7 @@ public sealed class ChatPage : ContentPage
             finally { _suppressSessionChange = false; }
 
             _profiles = await Task.Run(() => _db.GetProviderProfilesAsync());
+            _firstRunBanner.IsVisible = _profiles.Count == 0;
             _modelPicker.ItemsSource = _profiles.Select(p => $"{p.Name} ({p.Model})").ToList();
             var activeIdx = _profiles.FindIndex(p => p.Id == _state.ActiveProfile?.Id);
             if (activeIdx >= 0) _modelPicker.SelectedIndex = activeIdx;
@@ -478,11 +502,8 @@ public sealed class ChatPage : ContentPage
             await _state.DetachDocumentAsync(id);
     }
 
-    private void AppendMessageCard(FormattedChatMessageRow row)
+    private Border BuildMessageCard(FormattedChatMessageRow row)
     {
-        _messages.Add(row);
-        _emptyStateLabel.IsVisible = false;
-
         var card = new Border
         {
             StrokeShape = new RoundRectangle { CornerRadius = 10 },
@@ -498,18 +519,34 @@ public sealed class ChatPage : ContentPage
         View headerView = roleLabel;
         if (row.Message.Role.StartsWith("assistant", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(row.Message.Content))
         {
-            var listenBtn = new Button
-            {
-                Text = "▶ Listen",
-                FontSize = 10.5,
-                Padding = new Thickness(8, 2),
-                CornerRadius = 6
-            };
-            listenBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
-            listenBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
             var msgText = row.Message.Content;
             var msgRole = row.RoleLabel;
+
+            var copyBtn = new Button { Text = _loc["Chat_Copy"], FontSize = 10.5, Padding = new Thickness(8, 2), CornerRadius = 6 };
+            copyBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+            copyBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+            SemanticProperties.SetDescription(copyBtn, "Copy assistant message to clipboard");
+            copyBtn.Clicked += async (_, _) =>
+            {
+                await Clipboard.Default.SetTextAsync(msgText);
+                copyBtn.Text = _loc["Chat_Copied"];
+                await Task.Delay(1400);
+                copyBtn.Text = _loc["Chat_Copy"];
+            };
+
+            var retryBtn = new Button { Text = _loc["Chat_Regenerate"], FontSize = 10.5, Padding = new Thickness(8, 2), CornerRadius = 6 };
+            retryBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+            retryBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+            SemanticProperties.SetDescription(retryBtn, "Regenerate last answer");
+            retryBtn.Clicked += async (_, _) => await RegenerateLastAnswerAsync();
+
+            var listenBtn = new Button { Text = _loc["Chat_Listen"], FontSize = 10.5, Padding = new Thickness(8, 2), CornerRadius = 6 };
+            listenBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+            listenBtn.SetDynamicResource(Button.TextColorProperty, "TextSecondaryColor");
+            SemanticProperties.SetDescription(listenBtn, "Read this message aloud");
             listenBtn.Clicked += async (_, _) => await _tts.SpeakAsync(msgText, msgRole);
+
+            var actions = new HorizontalStackLayout { Spacing = 4, Children = { copyBtn, retryBtn, listenBtn } };
 
             var hdrGrid = new Grid
             {
@@ -517,18 +554,53 @@ public sealed class ChatPage : ContentPage
                 ColumnSpacing = 8
             };
             hdrGrid.Add(roleLabel, 0, 0);
-            hdrGrid.Add(listenBtn, 1, 0);
+            hdrGrid.Add(actions, 1, 0);
             headerView = hdrGrid;
         }
 
         var primary = Color.FromArgb(_theme.CurrentTheme.Primary);
         var accent = Color.FromArgb(_theme.CurrentTheme.Accent);
-        var richContent = MarkdownLatexFormatter.BuildRichContentView(row.Message.Content, primary, accent);
+        var richContent = MarkdownLatexFormatter.BuildRichContentView(row.Message.Content, primary, accent, _theme.FontScale);
 
         card.Content = new VerticalStackLayout { Spacing = 6, Children = { headerView, richContent } };
-        _messagesStack.Children.Add(card);
-        _loadedMessageCount = _messages.Count;
-        _ = ScrollToBottomAsync();
+        return card;
+    }
+
+    private void AppendMessageCard(FormattedChatMessageRow row, bool scrollToBottom = true)
+    {
+        _messages.Add(row);
+        _emptyStateLabel.IsVisible = false;
+        _messagesStack.Children.Add(BuildMessageCard(row));
+        _loadedMessageCount = _messages.Count + _hiddenOlderMessages.Count;
+        if (scrollToBottom) _ = ScrollToBottomAsync();
+    }
+
+    private void LoadOlderMessagesBatch()
+    {
+        if (_hiddenOlderMessages.Count == 0) return;
+        var take = Math.Min(InitialMessagePageSize, _hiddenOlderMessages.Count);
+        var batch = _hiddenOlderMessages.Skip(_hiddenOlderMessages.Count - take).ToList();
+        _hiddenOlderMessages.RemoveRange(_hiddenOlderMessages.Count - take, take);
+
+        for (int i = batch.Count - 1; i >= 0; i--)
+        {
+            var row = ToRow(batch[i]);
+            _messages.Insert(0, row);
+            _messagesStack.Children.Insert(0, BuildMessageCard(row));
+        }
+
+        _loadOlderBtn.IsVisible = _hiddenOlderMessages.Count > 0;
+        if (_loadOlderBtn.IsVisible)
+            _loadOlderBtn.Text = $"{_loc["Chat_LoadOlder"]} ({_hiddenOlderMessages.Count})";
+    }
+
+    private async Task RegenerateLastAnswerAsync()
+    {
+        if (_isBusy) return;
+        var lastUser = _messages.LastOrDefault(m => m.Message.Role == "user")?.Message.Content;
+        if (string.IsNullOrWhiteSpace(lastUser)) return;
+        _promptEntry.Text = lastUser;
+        await SendMessageAsync();
     }
 
     private async Task ScrollToBottomAsync()
@@ -556,8 +628,23 @@ public sealed class ChatPage : ContentPage
         _loadedMessageCount = msgs.Count;
         _messages.Clear();
         _messagesStack.Children.Clear();
+        _hiddenOlderMessages.Clear();
         _emptyStateLabel.IsVisible = msgs.Count == 0;
-        foreach (var m in msgs) AppendMessageCard(ToRow(m));
+
+        if (msgs.Count > InitialMessagePageSize)
+        {
+            _hiddenOlderMessages = msgs.Take(msgs.Count - InitialMessagePageSize).ToList();
+            _loadOlderBtn.IsVisible = true;
+            _loadOlderBtn.Text = $"{_loc["Chat_LoadOlder"]} ({_hiddenOlderMessages.Count})";
+            msgs = msgs.Skip(msgs.Count - InitialMessagePageSize).ToList();
+        }
+        else
+        {
+            _loadOlderBtn.IsVisible = false;
+        }
+
+        foreach (var m in msgs) AppendMessageCard(ToRow(m), scrollToBottom: false);
+        if (msgs.Count > 0) _ = ScrollToBottomAsync();
     }
 
     private async Task SendMessageAsync()
@@ -629,9 +716,13 @@ public sealed class ChatPage : ContentPage
                             maxChunks: limits.MaxChunksRetrieved,
                             ct: ct);
                     }
-                    var sysPrompt = string.IsNullOrWhiteSpace(context)
+                    var customPersona = (await _db.GetSettingAsync("ai.system_prompt", ct))?.Trim();
+                    var baseSys = string.IsNullOrWhiteSpace(customPersona)
                         ? "You are a concise, precise research assistant. Use clean Markdown."
-                        : $"Answer concisely using the sources below; cite [1], [2].\n\n{context}";
+                        : customPersona;
+                    var sysPrompt = string.IsNullOrWhiteSpace(context)
+                        ? baseSys
+                        : $"{baseSys}\n\nUse the sources below and cite [1], [2]:\n\n{context}";
 
                     estInputTokens = (sysPrompt.Length + recentHistory.Sum(h => h.Item2.Length)) / 4;
                     progress.Report((0.45, $"Waiting for {profile.Model}..."));

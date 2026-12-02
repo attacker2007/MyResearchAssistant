@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MRA.Core.Storage;
 
 namespace MRA.App.Services;
 
@@ -11,16 +12,19 @@ public enum TtsPlaybackState
 
 /// <summary>
 /// Cross-platform natural TTS engine with Markdown/LaTeX cleanup, automatic neural/natural
-/// voice selection, sentence-level Pause/Resume/Skip/Stop, and user voice switching.
+/// voice selection, sentence-level Pause/Resume/Skip/Stop, and persistent voice preference.
 /// </summary>
 public sealed class NaturalTtsService
 {
+    private readonly MraDatabase _db;
     private readonly List<string> _sentences = [];
     private List<Locale> _cachedLocales = [];
     private Locale? _selectedLocale;
     private CancellationTokenSource? _cts;
     private int _currentIndex;
     private float _pitch = 1.0f;
+
+    public NaturalTtsService(MraDatabase db) => _db = db;
 
     public TtsPlaybackState State { get; private set; } = TtsPlaybackState.Stopped;
     public int CurrentSentenceIndex => _currentIndex;
@@ -53,6 +57,7 @@ public sealed class NaturalTtsService
     public void SelectVoice(Locale locale)
     {
         _selectedLocale = locale;
+        _ = _db.SetSettingAsync("tts.voice_name", locale.Name ?? "");
         StateChanged?.Invoke();
     }
 
@@ -200,8 +205,19 @@ public sealed class NaturalTtsService
     private async Task SelectBestNaturalVoiceAsync()
     {
         var voices = await GetAvailableVoicesAsync();
-        if (voices.Count > 0)
-            _selectedLocale = voices[0];
+        if (voices.Count == 0) return;
+
+        var savedName = await _db.GetSettingAsync("tts.voice_name");
+        if (!string.IsNullOrWhiteSpace(savedName))
+        {
+            var saved = voices.FirstOrDefault(v => string.Equals(v.Name, savedName, StringComparison.OrdinalIgnoreCase));
+            if (saved is not null)
+            {
+                _selectedLocale = saved;
+                return;
+            }
+        }
+        _selectedLocale = voices[0];
     }
 
     private static int ScoreVoiceQuality(Locale locale)

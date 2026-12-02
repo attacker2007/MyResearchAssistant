@@ -68,7 +68,21 @@ public sealed class LocalizationService : INotifyPropertyChanged
             ["Bg_Cancel"] = "Cancel",
             ["Common_Loading"] = "Working...",
             ["Common_Error"] = "Error",
-            ["Common_Close"] = "Close"
+            ["Common_Close"] = "Close",
+            ["Chat_AnalyzeDropdown"] = "Analyze ▾",
+            ["Chat_DiagramDropdown"] = "❖ Diagram ▾",
+            ["Chat_MultiAiShortcut"] = "⊞ Multi-AI Arena →",
+            ["Chat_Copy"] = "Copy",
+            ["Chat_Copied"] = "Copied ✓",
+            ["Chat_Regenerate"] = "↻ Retry",
+            ["Chat_Listen"] = "▶ Listen",
+            ["Chat_LoadOlder"] = "Load Older Messages",
+            ["Chat_FirstRunPrompt"] = "No AI connector configured yet — add Ollama, OpenRouter, OpenAI, or Gemini in Settings to start chatting.",
+            ["Chat_OpenSettings"] = "Open Settings →",
+            ["Settings_FontSize"] = "Reading Font Size",
+            ["Settings_SystemPrompt"] = "Custom System Prompt / Persona",
+            ["Settings_CompactDb"] = "Compact Database (VACUUM)",
+            ["Settings_Maintenance"] = "Database & Maintenance"
         },
         ["ar"] = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -124,7 +138,21 @@ public sealed class LocalizationService : INotifyPropertyChanged
             ["Bg_Cancel"] = "إلغاء",
             ["Common_Loading"] = "جارٍ العمل...",
             ["Common_Error"] = "خطأ",
-            ["Common_Close"] = "إغلاق"
+            ["Common_Close"] = "إغلاق",
+            ["Chat_AnalyzeDropdown"] = "تحليل ▾",
+            ["Chat_DiagramDropdown"] = "❖ مخطط ▾",
+            ["Chat_MultiAiShortcut"] = "⊞ مقارنة النماذج →",
+            ["Chat_Copy"] = "نسخ",
+            ["Chat_Copied"] = "تم النسخ ✓",
+            ["Chat_Regenerate"] = "↻ إعادة",
+            ["Chat_Listen"] = "▶ استماع",
+            ["Chat_LoadOlder"] = "تحميل الرسائل الأقدم",
+            ["Chat_FirstRunPrompt"] = "لم يتم إعداد أي مزود ذكاء اصطناعي بعد — أضف Ollama أو OpenRouter أو OpenAI أو Gemini من الإعدادات للبدء.",
+            ["Chat_OpenSettings"] = "فتح الإعدادات ←",
+            ["Settings_FontSize"] = "حجم خط القراءة",
+            ["Settings_SystemPrompt"] = "تعليمات النظام المخصصة (الشخصية)",
+            ["Settings_CompactDb"] = "ضغط قاعدة البيانات (VACUUM)",
+            ["Settings_Maintenance"] = "قاعدة البيانات والصيانة"
         }
     };
 

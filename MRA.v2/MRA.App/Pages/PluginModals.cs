@@ -281,7 +281,7 @@ public sealed class DiagramViewerModalPage : ContentPage
               <script>
                 if (window.mermaid) {
                   try {
-                    mermaid.initialize({ startOnLoad: true, theme: '{{theme}}', securityLevel: 'loose' });
+                    mermaid.initialize({ startOnLoad: true, theme: '{{theme}}', securityLevel: 'strict' });
                   } catch (e) {
                     const s = document.getElementById('status');
                     s.style.display = 'block';
@@ -354,7 +354,15 @@ public sealed class WebPreviewModalPage : ContentPage
     public WebPreviewModalPage(string title, string url, Func<Task>? onSaveAndAttach = null)
     {
         Title = title;
-        var webView = new WebView { Source = url };
+        var isSafeHttp = Uri.TryCreate(url, UriKind.Absolute, out var parsed) &&
+                         (parsed.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ||
+                          parsed.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase));
+        var webView = new WebView
+        {
+            Source = isSafeHttp
+                ? new UrlWebViewSource { Url = parsed!.AbsoluteUri }
+                : new HtmlWebViewSource { Html = "<html><body style='font-family:system-ui;padding:24px;'>Blocked unsafe URL scheme. Only http:// and https:// pages are permitted.</body></html>" }
+        };
 
         var backBtn = new Button { Text = "←", FontSize = 13, Padding = new Thickness(8, 4), CornerRadius = 6 };
         backBtn.Clicked += (_, _) => { if (webView.CanGoBack) webView.GoBack(); };

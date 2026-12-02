@@ -327,6 +327,40 @@ public sealed class MraV2CoreAndPluginTests : IDisposable
         Assert.False(File.Exists(Path.Combine(stagingDir, firstCatalog.DllFileName)));
     }
 
+    [Fact]
+    public async Task SecretProtector_EncryptsAtRestAndCascadesAndCompactsDatabase()
+    {
+        // 1. SecretProtector AES-256-GCM round-trip + plaintext backward compatibility
+        var cipher = MRA.Core.Security.SecretProtector.Protect("sk-test-secret-12345");
+        Assert.StartsWith("enc2:", cipher);
+        Assert.DoesNotContain("sk-test-secret-12345", cipher);
+        Assert.Equal("sk-test-secret-12345", MRA.Core.Security.SecretProtector.Unprotect(cipher));
+        Assert.Equal("legacy-plaintext", MRA.Core.Security.SecretProtector.Unprotect("legacy-plaintext"));
+
+        // 2. Database encrypts API key at rest and returns decrypted value
+        var profile = new AiProviderProfile { Id = "sec-1", Name = "SecTest", Kind = AiProviderKind.OpenAi, BaseUrl = "https://api.openai.com/v1", Model = "gpt-4o-mini", ApiKey = "sk-live-secret-999" };
+        await _db.UpsertProviderProfileAsync(profile);
+        var loaded = (await _db.GetProviderProfilesAsync()).Single(p => p.Id == "sec-1");
+        Assert.Equal("sk-live-secret-999", loaded.ApiKey);
+
+        // 3. ON DELETE CASCADE actually deletes child chat_messages
+        var sess = new ChatSession { Id = "cascade-sess", Title = "Cascade" };
+        await _db.UpsertChatSessionAsync(sess);
+        await _db.AddChatMessageAsync(new ChatMessage { SessionId = sess.Id, Role = "user", Content = "Hello" });
+        Assert.Single(await _db.GetChatMessagesAsync(sess.Id));
+        await _db.DeleteChatSessionAsync(sess.Id);
+        Assert.Empty(await _db.GetChatMessagesAsync(sess.Id));
+
+        // 4. CompactDatabaseAsync succeeds and returns non-negative sizes
+        var (before, after) = await _db.CompactDatabaseAsync();
+        Assert.True(before >= 0 && after >= 0);
+
+        // 5. SHA-256 manifest parser
+        var manifest = "abc123def456  MRA-2.9.0-win-patch.zip\n999888777666 *MRA.Plugin.Themes.dll\n";
+        Assert.Equal("abc123def456", MRA.Core.Updates.AppUpdateService.ParseExpectedHash(manifest, "MRA-2.9.0-win-patch.zip"));
+        Assert.Equal("999888777666", MRA.Core.Updates.AppUpdateService.ParseExpectedHash(manifest, "MRA.Plugin.Themes.dll"));
+    }
+
     private sealed class FakeAiClient : IAiClient
     {
         public Task<string> CompleteAsync(AiProviderProfile profile, IReadOnlyList<(string Role, string Content)> messages, string? systemPrompt = null, CancellationToken ct = default)

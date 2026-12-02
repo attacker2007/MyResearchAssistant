@@ -135,6 +135,13 @@ jobs:
           }
           Copy-Item $apk.FullName "release-assets/MRA-$ver-android.apk" -Force
 
+          # Generate SHA-256 checksums manifest for all installers, delta patches, and plugin DLLs
+          $checksumLines = Get-ChildItem -Path release-assets -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          Set-Content -Path "release-assets/checksums.sha256" -Value $checksumLines -Encoding UTF8
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

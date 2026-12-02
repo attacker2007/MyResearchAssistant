@@ -12,8 +12,8 @@
     <!-- Display name & identity -->
     <ApplicationTitle>MyResearchAssistant</ApplicationTitle>
     <ApplicationId>com.myresearchassistant.mra</ApplicationId>
-    <ApplicationDisplayVersion>2.8.0</ApplicationDisplayVersion>
-    <ApplicationVersion>14</ApplicationVersion>
+    <ApplicationDisplayVersion>2.9.0</ApplicationDisplayVersion>
+    <ApplicationVersion>15</ApplicationVersion>
 
     <!-- Strip unused satellite languages and debug symbols in Release to keep binaries small -->
     <SatelliteResourceLanguages>en;ar</SatelliteResourceLanguages>

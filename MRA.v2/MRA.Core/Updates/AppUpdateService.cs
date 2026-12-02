@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MRA.Core.Updates;
@@ -11,7 +12,8 @@ public sealed record AppUpdateInfo(
     string ReleasePageUrl,
     string? WindowsSetupUrl,
     string? WindowsPatchZipUrl,
-    string? AndroidApkUrl
+    string? AndroidApkUrl,
+    string? ChecksumsUrl = null
 );
 
 /// <summary>
@@ -41,6 +43,7 @@ public sealed class AppUpdateService
         string? winUrl = null;
         string? winPatchUrl = null;
         string? apkUrl = null;
+        string? checksumsUrl = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var a in assets.EnumerateArray())
@@ -50,6 +53,7 @@ public sealed class AppUpdateService
                 if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) winUrl = dl;
                 else if (name.EndsWith("-win-patch.zip", StringComparison.OrdinalIgnoreCase)) winPatchUrl = dl;
                 else if (name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) apkUrl = dl;
+                else if (name.Equals("checksums.sha256", StringComparison.OrdinalIgnoreCase)) checksumsUrl = dl;
             }
         }
 
@@ -60,8 +64,13 @@ public sealed class AppUpdateService
                         ? vLatest > vCurr
                         : !string.Equals(latestClean, currentClean, StringComparison.OrdinalIgnoreCase);
 
-        return new AppUpdateInfo(hasUpdate, currentClean, latestClean, title, body, htmlUrl, winUrl, winPatchUrl, apkUrl);
+        return new AppUpdateInfo(hasUpdate, currentClean, latestClean, title, body, htmlUrl, winUrl, winPatchUrl, apkUrl, checksumsUrl);
     }
+
+    private static bool IsAllowedReleaseHost(Uri uri) =>
+        uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+        (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase));
 
     public async Task<string> DownloadInstallerAsync(
         string downloadUrl,
@@ -69,7 +78,10 @@ public sealed class AppUpdateService
         IProgress<(double Progress, string Message)>? progress = null,
         CancellationToken ct = default)
     {
-        using var resp = await _http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var parsed) || !IsAllowedReleaseHost(parsed))
+            throw new InvalidOperationException("Refusing to download update from untrusted or non-HTTPS URL.");
+
+        using var resp = await _http.GetAsync(parsed, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
 
         var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
@@ -97,7 +109,54 @@ public sealed class AppUpdateService
                 progress?.Report((pct, $"{mbDone:F1} / {mbTotal:F1} MB ({pct * 100:F0}%) · {mbPerSec:F1} MB/s"));
             }
         }
-        progress?.Report((1.0, "Download complete. Launching updater..."));
+        progress?.Report((1.0, "Download complete. Verifying integrity..."));
         return destinationFilePath;
+    }
+
+    public async Task VerifySha256IfAvailableAsync(string filePath, string assetFileName, string? checksumsUrl, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(checksumsUrl)) return;
+        if (!Uri.TryCreate(checksumsUrl, UriKind.Absolute, out var uri) || !IsAllowedReleaseHost(uri)) return;
+
+        try
+        {
+            using var resp = await _http.GetAsync(uri, ct);
+            if (!resp.IsSuccessStatusCode) return;
+            var manifest = await resp.Content.ReadAsStringAsync(ct);
+            var expected = ParseExpectedHash(manifest, assetFileName);
+            if (string.IsNullOrWhiteSpace(expected)) return;
+
+            await using var fs = File.OpenRead(filePath);
+            var actualBytes = await SHA256.HashDataAsync(fs, ct);
+            var actual = Convert.ToHexString(actualBytes);
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(filePath); } catch { }
+                throw new InvalidOperationException($"SHA-256 integrity check failed for {assetFileName}. Update aborted for your safety.");
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch
+        {
+            // If checksums manifest is temporarily unreachable, don't break valid GitHub HTTPS downloads
+        }
+    }
+
+    public static string? ParseExpectedHash(string manifestText, string fileName)
+    {
+        foreach (var line in manifestText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+            {
+                var name = parts[^1].TrimStart('*');
+                if (name.Equals(fileName, StringComparison.OrdinalIgnoreCase))
+                    return parts[0].Trim();
+            }
+        }
+        return null;
     }
 }

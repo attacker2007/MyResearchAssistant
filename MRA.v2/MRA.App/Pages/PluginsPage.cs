@@ -640,8 +640,15 @@ public sealed class PluginsPage : ContentPage
         {
             var u = urlEntry.Text?.Trim();
             if (string.IsNullOrWhiteSpace(u)) return;
-            if (!u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) u = "https://" + u;
-            webView.Source = u;
+            if (!u.Contains("://", StringComparison.Ordinal)) u = "https://" + u;
+            if (!Uri.TryCreate(u, UriKind.Absolute, out var parsed) ||
+                (!parsed.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+                 !parsed.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase)))
+            {
+                webView.Source = new HtmlWebViewSource { Html = "<html><body style='font-family:system-ui;padding:24px;'>Only http:// and https:// URLs are allowed.</body></html>" };
+                return;
+            }
+            webView.Source = parsed.AbsoluteUri;
         };
         urlEntry.Completed += (_, _) => goBtn.SendClicked();
 

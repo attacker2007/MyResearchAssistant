@@ -179,6 +179,10 @@ public sealed class PluginHost
                 return (false, $"Could not download {item.Name} (HTTP {(int)resp.StatusCode}). Ensure you are online and the release asset exists.");
 
             var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+
+            // Verify SHA-256 against release checksums.sha256 when available
+            await VerifyPluginSha256Async(bytes, item.DllFileName, ct);
+
             var targetPath = Path.Combine(PluginsDirectory, item.DllFileName);
             await File.WriteAllBytesAsync(targetPath, bytes, ct);
 
@@ -201,6 +205,30 @@ public sealed class PluginHost
         catch (Exception ex)
         {
             return (false, $"Failed to install {item.Name}: {ex.Message}");
+        }
+    }
+
+    private async Task VerifyPluginSha256Async(byte[] dllBytes, string dllFileName, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync($"{DefaultReleaseBaseUrl}/checksums.sha256", ct);
+            if (!resp.IsSuccessStatusCode) return;
+            var manifest = await resp.Content.ReadAsStringAsync(ct);
+            var expected = Updates.AppUpdateService.ParseExpectedHash(manifest, dllFileName);
+            if (string.IsNullOrWhiteSpace(expected)) return;
+
+            var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(dllBytes));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"SHA-256 integrity verification failed for {dllFileName}. Refusing to load unverified plugin binary.");
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Best-effort when checksums.sha256 is not present on older releases
         }
     }
 

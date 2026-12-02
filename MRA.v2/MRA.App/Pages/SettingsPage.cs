@@ -35,8 +35,17 @@ public sealed class SettingsPage : ContentPage
 
     private readonly Picker _themePicker = new();
     private readonly Picker _langPicker = new();
+    private readonly Picker _fontSizePicker = new();
     private readonly Label _currentLangLabel = new() { FontSize = 12 };
     private readonly Label _currentThemeLabel = new() { FontSize = 12 };
+    private readonly Label _fontSizeLabel = new() { FontSize = 12 };
+
+    private readonly Editor _systemPromptEditor = new() { Placeholder = "Optional custom instructions for AI responses...", HeightRequest = 86, AutoSize = EditorAutoSizeOption.Disabled };
+    private readonly Button _saveSystemPromptBtn = new() { Text = "Save Persona", FontSize = 12, Padding = new Thickness(12, 6) };
+    private readonly Label _systemPromptStatusLabel = new() { FontSize = 11.5 };
+
+    private readonly Label _dbSizeLabel = new() { FontSize = 12 };
+    private readonly Button _compactDbBtn = new() { Text = "Compact Database (VACUUM)", FontSize = 12, Padding = new Thickness(12, 6) };
 
     private readonly Label _updateStatusLabel = new() { FontSize = 12 };
     private readonly ProgressBar _updateProgressBar = new() { IsVisible = false, HeightRequest = 6 };
@@ -203,6 +212,36 @@ public sealed class SettingsPage : ContentPage
             }
         });
 
+        _fontSizePicker.ItemsSource = new List<string> { "Small (90%)", "Normal (100%)", "Large (115%)" };
+        _fontSizePicker.SelectedIndexChanged += async (_, _) =>
+        {
+            if (_suppressPickerEvents) return;
+            var scale = _fontSizePicker.SelectedIndex switch { 0 => 0.90, 2 => 1.15, _ => 1.00 };
+            await _theme.SetFontScaleAsync(scale);
+        };
+        _fontSizeLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+        _systemPromptStatusLabel.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+        _dbSizeLabel.SetDynamicResource(Label.TextColorProperty, "TextSecondaryColor");
+
+        _saveSystemPromptBtn.Clicked += async (_, _) =>
+        {
+            await _db.SetSettingAsync("ai.system_prompt", _systemPromptEditor.Text?.Trim() ?? "");
+            _systemPromptStatusLabel.Text = "✓ Custom system prompt saved.";
+        };
+
+        _compactDbBtn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        _compactDbBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
+        _compactDbBtn.Clicked += async (_, _) =>
+        {
+            _compactDbBtn.IsEnabled = false;
+            try
+            {
+                var (before, after) = await _db.CompactDatabaseAsync();
+                _dbSizeLabel.Text = $"✓ Compacted: {before / 1024.0:F0} KB → {after / 1024.0:F0} KB (90d+ stats pruned).";
+            }
+            finally { _compactDbBtn.IsEnabled = true; }
+        };
+
         var appearanceCard = MakeSectionCard(new VerticalStackLayout
         {
             Spacing = 8,
@@ -212,7 +251,44 @@ public sealed class SettingsPage : ContentPage
                 _currentThemeLabel,
                 _themePicker,
                 _currentLangLabel,
-                _langPicker
+                _langPicker,
+                _fontSizeLabel,
+                _fontSizePicker
+            }
+        });
+
+        var personaPresets = new HorizontalStackLayout
+        {
+            Spacing = 6,
+            Children =
+            {
+                MakePersonaChip("Balanced", "You are a concise, precise research assistant. Use clean Markdown."),
+                MakePersonaChip("Academic Reviewer", "You are a rigorous peer reviewer. Critically evaluate methodology, evidence strength, and limitations. Cite sources strictly."),
+                MakePersonaChip("Concise Bullets", "Respond only in tight, scannable bullet points with key takeaways and equations."),
+                MakePersonaChip("Step-by-Step Tutor", "Explain complex concepts step-by-step with clear intuition before formal definitions.")
+            }
+        };
+
+        var personaCard = MakeSectionCard(new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children =
+            {
+                new Label { Text = _loc["Settings_SystemPrompt"], FontSize = 15, FontAttributes = FontAttributes.Bold },
+                new ScrollView { Orientation = ScrollOrientation.Horizontal, HorizontalScrollBarVisibility = ScrollBarVisibility.Never, HeightRequest = 36, Content = personaPresets },
+                _systemPromptEditor,
+                new HorizontalStackLayout { Spacing = 8, Children = { _saveSystemPromptBtn, _systemPromptStatusLabel } }
+            }
+        });
+
+        var maintenanceCard = MakeSectionCard(new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children =
+            {
+                new Label { Text = _loc["Settings_Maintenance"], FontSize = 15, FontAttributes = FontAttributes.Bold },
+                _dbSizeLabel,
+                _compactDbBtn
             }
         });
 
@@ -296,7 +372,7 @@ public sealed class SettingsPage : ContentPage
                 Spacing = 12,
                 MaximumWidthRequest = 860,
                 HorizontalOptions = LayoutOptions.Fill,
-                Children = { providersCard, limitsCard, appearanceCard, updatesCard, advancedCard }
+                Children = { providersCard, limitsCard, personaCard, appearanceCard, updatesCard, maintenanceCard, advancedCard }
             }
         };
 
@@ -319,6 +395,15 @@ public sealed class SettingsPage : ContentPage
         RefreshAppearancePickers();
         await RefreshSavedProfilesAsync();
         await LoadLimitsUiAsync();
+    }
+
+    private Button MakePersonaChip(string label, string promptText)
+    {
+        var btn = new Button { Text = label, FontSize = 11, Padding = new Thickness(9, 4), CornerRadius = 10 };
+        btn.SetDynamicResource(Button.BackgroundColorProperty, "SurfaceElevatedColor");
+        btn.SetDynamicResource(Button.TextColorProperty, "TextPrimaryColor");
+        btn.Clicked += (_, _) => _systemPromptEditor.Text = promptText;
+        return btn;
     }
 
     private Button MakeLimitPresetBtn(string label, int ctxChars, int turns, int msgChars, int chunks)
@@ -353,6 +438,7 @@ public sealed class SettingsPage : ContentPage
     {
         var cfg = await AiLimitsConfig.LoadAsync(_db);
         var showStats = (await _db.GetSettingAsync("ui.show_ai_stats")) == "1";
+        var savedPersona = await _db.GetSettingAsync("ai.system_prompt") ?? "";
 
         _suppressPickerEvents = true;
         try
@@ -364,6 +450,10 @@ public sealed class SettingsPage : ContentPage
             _skipGreetingsSwitch.IsToggled = cfg.SkipContextOnGreetings;
             _showStatsSwitch.IsToggled = showStats;
             _statsBody.IsVisible = showStats;
+            _systemPromptEditor.Text = savedPersona;
+            _fontSizePicker.SelectedIndex = _theme.FontScale <= 0.95 ? 0 : (_theme.FontScale >= 1.10 ? 2 : 1);
+            _fontSizeLabel.Text = _loc["Settings_FontSize"];
+            _dbSizeLabel.Text = $"Local database size: {_db.GetDatabaseSizeBytes() / 1024.0:F0} KB (SQLite + FTS5)";
         }
         finally { _suppressPickerEvents = false; }
 
@@ -635,17 +725,22 @@ public sealed class SettingsPage : ContentPage
 
             await _updater.DownloadInstallerAsync(url, dest, uiProgress);
 
+            var remoteAssetName = System.IO.Path.GetFileName(new Uri(url).AbsolutePath);
+            await _updater.VerifySha256IfAvailableAsync(dest, remoteAssetName, _latestUpdate.ChecksumsUrl);
+
             if (useWindowsPatch)
             {
                 _updateStatusLabel.Text = "Applying lightweight patch — MRA will reopen automatically...";
                 var installDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
                 var exePath = System.IO.Path.Combine(installDir, "MRA.App.exe");
-                var scriptPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mra_apply_patch.ps1");
+                var scriptPath = System.IO.Path.Combine(FileSystem.CacheDirectory, $"mra_patch_{Guid.NewGuid():N}.ps1");
+                static string PsQuote(string s) => "'" + s.Replace("'", "''") + "'";
                 var script = $$"""
                 Start-Sleep -Seconds 2
-                Expand-Archive -Path "{{dest}}" -DestinationPath "{{installDir}}" -Force
-                Start-Process -FilePath "{{exePath}}"
-                Remove-Item -Path "{{dest}}" -ErrorAction SilentlyContinue
+                Expand-Archive -LiteralPath {{PsQuote(dest)}} -DestinationPath {{PsQuote(installDir)}} -Force
+                Start-Process -FilePath {{PsQuote(exePath)}}
+                Remove-Item -LiteralPath {{PsQuote(dest)}} -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath {{PsQuote(scriptPath)}} -ErrorAction SilentlyContinue
                 """;
                 await File.WriteAllTextAsync(scriptPath, script);
                 Process.Start(new ProcessStartInfo

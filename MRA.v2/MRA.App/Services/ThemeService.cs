@@ -22,7 +22,7 @@ public sealed class ThemeService
         SurfaceElevated: "#F1F5F9",
         Primary: "#2563EB",
         PrimaryText: "#FFFFFF",
-        Accent: "#0EA5E9",
+        Accent: "#0369A1", // WCAG AA >= 5.9:1 on white surface
         TextPrimary: "#0F172A",
         TextSecondary: "#475569",
         Border: "#E2E8F0",
@@ -51,7 +51,9 @@ public sealed class ThemeService
     );
 
     public ThemePalette CurrentTheme { get; private set; } = CoreDark;
+    public double FontScale { get; private set; } = 1.0;
     public event Action<ThemePalette>? ThemeChanged;
+    public event Action<double>? FontScaleChanged;
 
     public ThemeService(MraDatabase db, PluginHost pluginHost)
     {
@@ -72,6 +74,17 @@ public sealed class ThemeService
         var savedId = await _db.GetSettingAsync("app.theme") ?? CoreDark.Id;
         var match = GetAvailableThemes().FirstOrDefault(t => t.Id == savedId) ?? CoreDark;
         ApplyTheme(match);
+
+        var scaleStr = await _db.GetSettingAsync("ui.font_scale");
+        if (double.TryParse(scaleStr, System.Globalization.CultureInfo.InvariantCulture, out var sc))
+            FontScale = Math.Clamp(sc, 0.85, 1.3);
+    }
+
+    public async Task SetFontScaleAsync(double scale)
+    {
+        FontScale = Math.Clamp(scale, 0.85, 1.3);
+        await _db.SetSettingAsync("ui.font_scale", FontScale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+        FontScaleChanged?.Invoke(FontScale);
     }
 
     public async Task SetThemeAsync(string themeId)

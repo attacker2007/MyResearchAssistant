@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using MRA.Core.Models;
+using MRA.Core.Security;
 
 namespace MRA.Core.Storage;
 
@@ -25,7 +26,8 @@ public sealed class MraDatabase : IDisposable
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Shared,
+            ForeignKeys = true
         }.ToString();
 
         InitializeSchema();
@@ -35,6 +37,9 @@ public sealed class MraDatabase : IDisposable
     {
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
+        pragma.ExecuteNonQuery();
         return conn;
     }
 
@@ -896,7 +901,7 @@ public sealed class MraDatabase : IDisposable
                 cmd.Parameters.AddWithValue("$k", (int)profile.Kind);
                 cmd.Parameters.AddWithValue("$u", profile.BaseUrl);
                 cmd.Parameters.AddWithValue("$m", profile.Model);
-                cmd.Parameters.AddWithValue("$a", profile.ApiKey);
+                cmd.Parameters.AddWithValue("$a", SecretProtector.Protect(profile.ApiKey));
                 cmd.Parameters.AddWithValue("$d", profile.IsDefault ? 1 : 0);
                 cmd.Parameters.AddWithValue("$t", profile.Temperature);
                 cmd.Parameters.AddWithValue("$mx", profile.MaxTokens);
@@ -923,7 +928,7 @@ public sealed class MraDatabase : IDisposable
                 Kind = (AiProviderKind)reader.GetInt32(2),
                 BaseUrl = reader.GetString(3),
                 Model = reader.GetString(4),
-                ApiKey = reader.GetString(5),
+                ApiKey = SecretProtector.Unprotect(reader.GetString(5)),
                 IsDefault = reader.GetInt32(6) == 1,
                 Temperature = reader.GetDouble(7),
                 MaxTokens = reader.GetInt32(8)
@@ -955,7 +960,8 @@ public sealed class MraDatabase : IDisposable
         cmd.CommandText = "SELECT value FROM settings WHERE key = $k LIMIT 1;";
         cmd.Parameters.AddWithValue("$k", key);
         var result = await cmd.ExecuteScalarAsync(ct);
-        return result == null || result == DBNull.Value ? null : Convert.ToString(result);
+        var raw = result == null || result == DBNull.Value ? null : Convert.ToString(result);
+        return raw is null ? null : (SecretProtector.IsSecretKeyName(key) ? SecretProtector.Unprotect(raw) : raw);
     }
 
     public async Task SetSettingAsync(string key, string value, CancellationToken ct = default)
@@ -970,7 +976,7 @@ public sealed class MraDatabase : IDisposable
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
                 """;
             cmd.Parameters.AddWithValue("$k", key);
-            cmd.Parameters.AddWithValue("$v", value);
+            cmd.Parameters.AddWithValue("$v", SecretProtector.IsSecretKeyName(key) ? SecretProtector.Protect(value) : value);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         finally { _writeLock.Release(); }
@@ -1009,6 +1015,39 @@ public sealed class MraDatabase : IDisposable
             .ToList();
 
         return tokens.Count == 0 ? string.Empty : string.Join(" OR ", tokens.Select(t => $"{t}*"));
+    }
+
+    public long GetDatabaseSizeBytes()
+    {
+        try
+        {
+            long total = File.Exists(DatabasePath) ? new FileInfo(DatabasePath).Length : 0;
+            var wal = DatabasePath + "-wal";
+            if (File.Exists(wal)) total += new FileInfo(wal).Length;
+            return total;
+        }
+        catch { return 0; }
+    }
+
+    public async Task<(long BeforeBytes, long AfterBytes)> CompactDatabaseAsync(CancellationToken ct = default)
+    {
+        var before = GetDatabaseSizeBytes();
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            using var conn = OpenConnection();
+            using var prune = conn.CreateCommand();
+            prune.CommandText = "DELETE FROM ai_usage_stats WHERE timestamp_utc < $cutoff;";
+            prune.Parameters.AddWithValue("$cutoff", DateTime.UtcNow.AddDays(-90).ToString("O"));
+            await prune.ExecuteNonQueryAsync(ct);
+
+            using var vac = conn.CreateCommand();
+            vac.CommandText = "PRAGMA wal_checkpoint(TRUNCATE); VACUUM;";
+            await vac.ExecuteNonQueryAsync(ct);
+        }
+        finally { _writeLock.Release(); }
+
+        return (before, GetDatabaseSizeBytes());
     }
 
     public void Dispose() => _writeLock.Dispose();

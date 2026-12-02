@@ -138,14 +138,14 @@ public static class MarkdownLatexFormatter
     /// <summary>
     /// Renders Markdown + LaTeX AND real bordered Grid tables when pipe tables (| Col | Col |) are present.
     /// </summary>
-    public static View BuildRichContentView(string rawText, Color primaryColor, Color accentColor)
+    public static View BuildRichContentView(string rawText, Color primaryColor, Color accentColor, double fontScale = 1.0)
     {
         if (string.IsNullOrWhiteSpace(rawText) || !rawText.Contains('|'))
         {
             return new Label
             {
                 FormattedText = Format(rawText, primaryColor, accentColor),
-                FontSize = 13.5,
+                FontSize = 13.5 * fontScale,
                 LineBreakMode = LineBreakMode.WordWrap
             };
         }
@@ -165,7 +165,7 @@ public static class MarkdownLatexFormatter
                 container.Children.Add(new Label
                 {
                     FormattedText = Format(block, primaryColor, accentColor),
-                    FontSize = 13.5,
+                    FontSize = 13.5 * fontScale,
                     LineBreakMode = LineBreakMode.WordWrap
                 });
             }

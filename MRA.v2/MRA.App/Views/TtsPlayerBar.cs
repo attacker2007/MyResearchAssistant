@@ -39,12 +39,15 @@ public sealed class TtsPlayerBar : Border
         _stopBtn.Clicked += (_, _) => _tts.Stop();
 
         _prevBtn = MakeBtn("⏮", false);
+        SemanticProperties.SetDescription(_prevBtn, "Previous sentence");
         _prevBtn.Clicked += (_, _) => _tts.SkipPrevious();
 
         _nextBtn = MakeBtn("⏭", false);
+        SemanticProperties.SetDescription(_nextBtn, "Next sentence");
         _nextBtn.Clicked += (_, _) => _tts.SkipNext();
 
         _voiceBtn = MakeBtn("Voice", false);
+        SemanticProperties.SetDescription(_voiceBtn, "Choose text-to-speech voice");
         _voiceBtn.SetDynamicResource(Button.TextColorProperty, "AccentColor");
         _voiceBtn.Clicked += async (_, _) => await _onPickVoice();
 
